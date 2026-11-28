@@ -53,6 +53,7 @@ const sortBy = (rows, key) => [...rows].sort((a, b) => (a[key] > b[key] ? 1 : a[
 function makeBundle(raw) {
   const season = raw.seasons?.[0] ?? null;
   if (season?.series === 'inne') registerClasses(season.class_defs); // własne klasy wydarzenia (kolory znaczków)
+  if (season) liveBefore.set(season.id, Number(season.live_before_minutes) || 0); // „trwa” już przed startem (ustawienie sezonu)
   const teams = sortBy(raw.teams || [], 'name');
   const tracks = sortBy(raw.tracks || [], 'name');
   const drivers = sortBy(raw.drivers || [], 'nick');
@@ -180,6 +181,46 @@ export function Flag({ code, size = 20 }) {
 }
 
 /** Nazwa zespołu taka, jaka obowiązywała w sezonie tego wyniku (logo + kolor). season = sezon zespołu (adres linku). */
+// ---------- nick kierowcy: imię, nazwisko i nick w jednym polu bazy ----------
+// W bazie jest jeden tekst. Format: „Imię Nazwisko (Nick)”, „Imię (Nick)”, „Imię Nazwisko” albo sam „Nick”.
+
+const nickPart = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+/** „Jan Kowalski (JK)” -> { first: 'Jan', last: 'Kowalski', nick: 'JK' }; tekst bez nawiasu to sam nick. */
+export function parseNick(value) {
+  const v = String(value ?? '').trim();
+  const m = /^(.+?)\s*\(([^()]+)\)$/.exec(v);
+  if (!m) return { first: '', last: '', nick: v };
+  const [first, ...rest] = m[1].trim().split(/\s+/);
+  return { first, last: rest.join(' '), nick: m[2].trim() };
+}
+
+/** Imię i/lub nazwisko z nickiem -> nick w nawiasie; sam nick (albo samo imię i nazwisko) -> bez nawiasu. */
+export function composeNick({ first, last, nick }) {
+  const name = [first, last].map(nickPart).filter(Boolean).join(' ');
+  const n = nickPart(nick);
+  return name && n ? `${name} (${n})` : name || n;
+}
+
+/** Trzy pola: imię, nazwisko, nick — z podglądem, jak nazwa będzie wyglądać na stronie. onChange dostaje gotowy tekst. */
+export function NickFields({ value = '', onChange, max = 0 }) {
+  const [parts, setParts] = useState(() => parseNick(value));
+  const set = (k) => (e) => {
+    const next = { ...parts, [k]: e.target.value };
+    setParts(next);
+    onChange(composeNick(next));
+  };
+  const full = composeNick(parts);
+  return html`<div class="nick-fields">
+    <div class="nick-fields-row">
+      <label><span>Imię</span><input value=${parts.first} placeholder="opcjonalnie" autocomplete="off" onInput=${set('first')} /></label>
+      <label><span>Nazwisko</span><input value=${parts.last} placeholder="opcjonalnie" autocomplete="off" onInput=${set('last')} /></label>
+      <label><span>Nick</span><input value=${parts.nick} placeholder="jak w grze" autocomplete="off" onInput=${set('nick')} /></label>
+    </div>
+    <small class=${max && full.length > max ? 'hint warn' : 'muted'}>Na stronie: <b>${full || '—'}</b>${max ? ` · ${full.length}/${max} znaków` : ''}</small>
+  </div>`;
+}
+
 export function TeamTag({ team, link = true, base, season }) {
   if (!team) return html`<span class="muted">—</span>`;
   const inner = html`<i style=${{ background: team.color || '#888' }}></i>${team.logo_url ? html`<${TeamLogo} team=${team} size=${20} />` : null}<span>${team.name}</span>`;
@@ -381,17 +422,35 @@ export const formatHours = (h) => formatMinutes((Number(h) || 0) * 60);
 
 /**
  * Stan wydarzenia wg startu i czasu trwania: 'unscheduled' | 'upcoming' | 'live' | 'over'.
+ * before = ile minut przed startem wydarzenie już „trwa” (lobby i transmisja ruszają wcześniej niż jazda).
  * 'over' = czas minął, wydarzenie nie jest już „trwające” — ale wyniki i tak zatwierdza admin.
  */
-export function timeState(startIso, minutes, now = Date.now()) {
+export function timeState(startIso, minutes, now = Date.now(), before = 0) {
   if (!startIso) return 'unscheduled';
   const start = new Date(startIso).getTime();
-  if (now < start) return 'upcoming';
+  if (now < start - (Number(before) || 0) * 60000) return 'upcoming';
   return now < start + (Number(minutes) || DEFAULT_RACE_MINUTES) * 60000 ? 'live' : 'over';
 }
 
-/** Stan wyścigu ligi / wydarzenia „Inne”: 'done' po zatwierdzeniu, inaczej jak timeState. */
-export const raceTimeState = (race, now) => (race.status === 'completed' ? 'done' : timeState(race.race_date, race.duration_minutes, now));
+// ile minut przed startem wyścigi sezonu już „trwają” (Ustawienia sezonu) — zapisywane przy wczytaniu sezonu
+const liveBefore = new Map();
+export const liveBeforeOf = (seasonId) => liveBefore.get(seasonId) || 0;
+
+/** Stan wyścigu ligi / wydarzenia „Inne”: 'done' po zatwierdzeniu, inaczej jak timeState (z wyprzedzeniem z ustawień sezonu). */
+export const raceTimeState = (race, now) => (race.status === 'completed' ? 'done'
+  : timeState(race.race_date, race.duration_minutes, now, liveBeforeOf(race.season_id)));
+
+/** Event Endurance: „trwa” od wyprzedzenia przed startem do końca wyścigu plus dodatkowy czas (treningi, kwalifikacje, ceremonia). */
+export const enduranceMinutes = (ev) => (Number(ev.duration_hours) || 2) * 60 + (Number(ev.extra_minutes) || 0);
+export const enduranceTimeState = (ev, now) => timeState(ev.start_at, enduranceMinutes(ev), now, ev.live_before_minutes);
+
+/** Okno „trwa” do pokazania w panelu: „18:30 – 21:00”. */
+export function liveWindowText(startIso, minutes, before = 0) {
+  if (!startIso) return '';
+  const t = (ms) => new Date(ms).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  const start = new Date(startIso).getTime();
+  return `${t(start - (Number(before) || 0) * 60000)} – ${t(start + (Number(minutes) || DEFAULT_RACE_MINUTES) * 60000)}`;
+}
 
 // platformy: [pole, nazwa, klasa CSS]
 export const STREAMS = [
@@ -447,11 +506,3 @@ export function VideoEmbed({ url, title }) {
   </button>`;
 }
 
-/** Nitka toru + film z przejazdu (jeśli są). */
-export function TrackMedia({ track }) {
-  if (!track?.layout_url && !youtubeId(track?.video_url)) return null;
-  return html`<div class="track-media">
-    ${track.layout_url ? html`<figure class="track-layout"><img src=${track.layout_url} alt=${`Nitka toru ${track.name}`} loading="lazy" /></figure>` : null}
-    ${youtubeId(track.video_url) ? html`<${VideoEmbed} url=${track.video_url} title=${`Przejazd: ${track.name}`} />` : null}
-  </div>`;
-}

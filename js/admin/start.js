@@ -2,11 +2,11 @@ import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, useAsync, seasonUnit, sprintOf, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
 import { WEATHER } from '../race-conditions.js';
-import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS } from '../scoring.js';
+import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, licenseRules, warningLimit } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { F1_TEAMS_2026, LMU_CARS, LOGO_PRESETS, CAR_PRESETS } from '../team-assets.js';
 import { lineupAt } from '../lineup.js';
-import { StepBar, NextStep, ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, TimeInput } from './common.js';
+import { StepBar, NextStep, ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, TimeInput, DurationInput } from './common.js';
 
 // ---------- kafelek "Start sezonu" ----------
 
@@ -93,6 +93,22 @@ function ClassDefsEditor({ defs, single, onChange }) {
   </div>`;
 }
 
+/** Kategoria ustawień sezonu: nagłówek i pola w siatce. */
+const FormSection = ({ title, children }) => html`<fieldset class="form-section"><legend>${title}</legend><div class="form-grid">${children}</div></fieldset>`;
+
+/** Progi regulaminu punktów karnych: liczba punktów + opis skutku (tylko informacja, nic nie jest egzekwowane). */
+function LicenseRulesEditor({ rules, onChange }) {
+  const set = (i, p) => onChange(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return html`<div class="rules-edit">
+    ${rules.map((r, i) => html`<div class="rule-row" key=${i}>
+      <label class="check-inline">od <input class="w-num" type="number" min="1" max="999" step="1" value=${r.points} aria-label="Liczba punktów karnych" onInput=${(e) => set(i, { points: e.target.value })} /> pkt</label>
+      <input maxlength="300" value=${r.text} placeholder="np. Start z końca stawki w kolejnym wyścigu" aria-label="Co się wtedy dzieje" onInput=${(e) => set(i, { text: e.target.value })} />
+      <button type="button" class="btn btn-sm btn-danger" onClick=${() => onChange(rules.filter((_, j) => j !== i))} title="Usuń próg">✕</button>
+    </div>`)}
+    <button type="button" class="btn btn-sm" onClick=${() => onChange([...rules, { points: '', text: '' }])}>+ Dodaj próg</button>
+  </div>`;
+}
+
 export function SeasonForm({ season, onCancel, onSaved }) {
   const isNew = !season.id;
   const series = season.series ?? 'f1';
@@ -111,13 +127,16 @@ export function SeasonForm({ season, onCancel, onSaved }) {
     fl_top10: season.fl_top10 ?? true,
     pole_point: season.pole_point ?? 0,
     finish_bonus: season.finish_bonus ?? 0,
+    live_before_minutes: Number(season.live_before_minutes) || 0,
+    license_rules: licenseRules(season),
+    warning_limit: warningLimit(season),
   });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const scored = !(other && f.event_format === 'single');
 
   const submit = async (e) => {
     e.preventDefault();
-    // pojedyncze wydarzenie nie ma klasyfikacji — punktacji nie zbieramy ani nie zapisujemy
-    const scored = !(other && f.event_format === 'single');
+    // pojedyncze wydarzenie nie ma klasyfikacji — punktacji nie zbieramy ani nie zapisujemy (scored)
     const points = f.points.split(/[,;\s]+/).filter(Boolean).map(Number);
     if (scored && points.some(Number.isNaN)) return alert('Punktacja: podaj liczby oddzielone przecinkami, np. 25, 18, 15');
     if (series === 'lmu' && !f.classes.length) return alert('Wybierz co najmniej jedną klasę sezonu');
@@ -129,6 +148,10 @@ export function SeasonForm({ season, onCancel, onSaved }) {
       const names = defs.map((d) => d.id.toLowerCase());
       if (new Set(names).size !== names.length) return alert('Nazwy klas muszą być różne');
     }
+    // regulamin punktów karnych: puste wiersze pomijamy, niepełne trzeba poprawić
+    const filled = f.license_rules.filter((r) => String(r.points).trim() || r.text.trim());
+    const rules = licenseRules({ license_rules: filled });
+    if (scored && rules.length !== filled.length) return alert('Regulamin punktów karnych: każdy próg musi mieć liczbę punktów (co najmniej 1) i opis');
     const row = {
       name: f.name.trim(), series, format: 'league', is_current: other ? false : f.is_current,
       classes: series === 'lmu' ? LMU_CLASSES.map((c) => c.id).filter((id) => f.classes.includes(id)) : ['HY', 'LMP', 'GT3'],
@@ -136,6 +159,11 @@ export function SeasonForm({ season, onCancel, onSaved }) {
         points, team_points: f.team_points,
         fl_point: Number(f.fl_point) || 0, fl_top10: f.fl_top10, pole_point: Number(f.pole_point) || 0, finish_bonus: Number(f.finish_bonus) || 0,
       } : {}),
+      // wyprzedzenie „trwa” — tylko gdy zmienione (bez aktualizacji bazy reszta ustawień zapisuje się jak dotąd)
+      ...(f.live_before_minutes !== (Number(season.live_before_minutes) || 0) ? { live_before_minutes: f.live_before_minutes } : {}),
+      // limit ostrzeżeń i regulamin punktów karnych — też tylko gdy zmienione
+      ...(scored && warningLimit(f) !== warningLimit(season) ? { warning_limit: warningLimit(f) } : {}),
+      ...(scored && JSON.stringify(rules) !== JSON.stringify(licenseRules(season)) ? { license_rules: rules } : {}),
       // kolumny wydarzeń „Inne” wysyłamy tylko dla nich (sezony F1/LMU działają też bez aktualizacji bazy)
       ...(other ? {
         event_format: f.event_format, roster_mode: f.roster_mode, description: f.description.trim(),
@@ -153,37 +181,41 @@ export function SeasonForm({ season, onCancel, onSaved }) {
       return s;
     }, isNew ? `${other ? 'Wydarzenie utworzone' : 'Sezon utworzony'} — teraz ułóż kalendarz` : 'Zapisano ustawienia');
     if (!saved) return;
+    if (scored) setF((x) => ({ ...x, license_rules: rules })); // uporządkowane progi, bez pustych wierszy
     // zapisane nazwy klas są od teraz punktem odniesienia przy kolejnej zmianie (formularz zostaje otwarty)
     if (other) setF((x) => ({ ...x, class_defs: defs.map((d) => ({ ...d, orig: d.id })) }));
     onSaved(saved);
   };
 
-  return html`<form onSubmit=${submit}>
+  return html`<form class="season-form" onSubmit=${submit}>
     <h3>${isNew ? (other ? 'Nowe wydarzenie lub seria' : `Nowy sezon — ${series === 'f1' ? 'Formuła 1' : 'Le Mans Ultimate'}`) : (other ? 'Ustawienia wydarzenia' : 'Ustawienia sezonu')}</h3>
-    <div class="form-grid">
+    <${FormSection} title="Podstawowe">
       <label class="field span2"><span>Nazwa</span><input required value=${f.name} onInput=${set('name')} placeholder=${other ? 'np. Puchar F2 2027, Charytatywne 2h Spa' : 'np. Sezon 3 — 2027'} /></label>
-      ${other ? html`
-        <label class="field span2"><span>Krótki opis (opcjonalnie)</span><textarea rows="2" value=${f.description} onInput=${set('description')} placeholder="np. 4 rundy, start w listopadzie — wyświetlany na liście wydarzeń"></textarea></label>
-        <div class="field span2"><span>Format</span>
+      ${other ? html`<label class="field full"><span>Krótki opis (opcjonalnie)</span><textarea rows="2" value=${f.description} onInput=${set('description')} placeholder="np. 4 rundy, start w listopadzie — wyświetlany na liście wydarzeń"></textarea></label>` : html`<div class="field checks span2"><label><input type="checkbox" checked=${f.is_current} onChange=${set('is_current')} /> Bieżący sezon (domyślny na stronie)</label></div>`}
+    <//>
+
+    ${other ? html`<${FormSection} title="Format, składy i klasy">
+        <div class="field full"><span>Format</span>
           <label class="radio-line"><input type="radio" name="event_format" checked=${f.event_format === 'series'} onChange=${() => setF({ ...f, event_format: 'series' })} />
             <span><b>Seria</b> — kilka wyścigów z klasyfikacją, jak sezon ligi</span></label>
           <label class="radio-line"><input type="radio" name="event_format" checked=${f.event_format === 'single'} onChange=${() => setF({ ...f, event_format: 'single' })} />
             <span><b>Pojedyncze wydarzenie</b> — jeden wyścig (opcjonalnie ze sprintem), bez klasyfikacji</span></label>
         </div>
-        <div class="field span2"><span>Składy</span>
+        <div class="field full"><span>Składy</span>
           <label class="radio-line"><input type="radio" name="roster_mode" checked=${f.roster_mode === 'teams'} onChange=${() => setF({ ...f, roster_mode: 'teams' })} />
             <span><b>Zespoły</b> — jak w F1: zespoły kierowców, jeden typ aut, klasyfikacja zespołów</span></label>
           <label class="radio-line"><input type="radio" name="roster_mode" checked=${f.roster_mode === 'cars'} onChange=${() => setF({ ...f, roster_mode: 'cars' })} />
             <span><b>Auta i klasy</b> — jak w lidze LMU: kierowcy przypisani do aut, wyniki osobno w każdej klasie</span></label>
           ${!isNew && f.roster_mode !== (season.roster_mode || 'teams') ? html`<small class="hint warn">Zmiana trybu po dodaniu zespołów lub wyników może wymagać poprawienia składów.</small>` : null}
         </div>
-        <div class="field span2"><span>${f.roster_mode === 'cars' ? 'Klasy aut (własne nazwy)' : 'Typ aut (opcjonalnie)'}</span>
+        <div class="field full"><span>${f.roster_mode === 'cars' ? 'Klasy aut (własne nazwy)' : 'Typ aut (opcjonalnie)'}</span>
           <${ClassDefsEditor} defs=${f.class_defs} single=${f.roster_mode === 'teams'} onChange=${(class_defs) => setF({ ...f, class_defs })} />
           <small class="muted">${f.roster_mode === 'cars'
             ? 'Każde auto ma jedną z tych klas. Wyniki i klasyfikacje liczone są osobno w każdej klasie.'
             : 'Np. F2 — wyświetlany przy wydarzeniu i w wynikach.'}</small>
-        </div>` : null}
-      ${series === 'lmu' ? html`<div class="field span2"><span>Klasy jadące w sezonie (1–3)</span>
+        </div>
+    <//>` : null}
+    ${series === 'lmu' ? html`<${FormSection} title="Klasy"><div class="field full"><span>Klasy jadące w sezonie (1–3)</span>
         <div class="class-checks">
           ${LMU_CLASSES.map((c) => html`<label class="class-check" style=${{ '--cls': c.color }}>
             <input type="checkbox" checked=${f.classes.includes(c.id)}
@@ -191,22 +223,35 @@ export function SeasonForm({ season, onCancel, onSaved }) {
           </label>`)}
         </div>
         <small class="muted">Wyniki i klasyfikacje są liczone osobno dla każdej klasy.</small>
-      </div>` : null}
-      ${other && f.event_format === 'single' ? html`<p class="hint span2">Pojedyncze wydarzenie nie ma klasyfikacji, więc nie ustawia się w nim punktacji — wyniki pokazują pozycje i czasy.</p>` : null}
-      ${(series === 'f1' || (other && f.roster_mode === 'teams')) && !(other && f.event_format === 'single') ? html`<div class="field span2"><span>Punkty ${other ? 'zespołów' : 'konstruktorów'}</span>
-        ${TEAM_POINTS_MODES.map((m) => html`<label class="radio-line"><input type="radio" name="team_points" checked=${f.team_points === m.id} onChange=${() => setF({ ...f, team_points: m.id })} />
-          <span><b>${m.label}</b> — ${m.desc}</span></label>`)}
-      </div>` : null}
-      ${other && f.event_format === 'single' ? null : html`
+      </div><//>` : null}
+
+    ${scored ? html`<${FormSection} title="Punktacja">
         <label class="field span2"><span>Punkty za pozycje (od 1. miejsca)</span><input value=${f.points} onInput=${set('points')} /></label>
         <label class="field"><span>Pkt za najszybsze okrążenie</span><input type="number" min="0" value=${f.fl_point} onInput=${set('fl_point')} /></label>
         <label class="field"><span>Pkt za pole position</span><input type="number" min="0" value=${f.pole_point} onInput=${set('pole_point')} /></label>
         <label class="field"><span>Bonus za ukończenie wyścigu</span><input type="number" min="0" value=${f.finish_bonus} onInput=${set('finish_bonus')} /></label>
-        <div class="field checks">
-          <label><input type="checkbox" checked=${f.fl_top10} onChange=${set('fl_top10')} /> NO punktowane tylko w TOP 10</label>
-          ${!other ? html`<label><input type="checkbox" checked=${f.is_current} onChange=${set('is_current')} /> Bieżący sezon (domyślny na stronie)</label>` : null}
-        </div>`}
-    </div>
+        <div class="field checks span2"><label><input type="checkbox" checked=${f.fl_top10} onChange=${set('fl_top10')} /> NO punktowane tylko w TOP 10</label></div>
+        ${series === 'f1' || (other && f.roster_mode === 'teams') ? html`<div class="field full"><span>Punkty ${other ? 'zespołów' : 'konstruktorów'}</span>
+        ${TEAM_POINTS_MODES.map((m) => html`<label class="radio-line"><input type="radio" name="team_points" checked=${f.team_points === m.id} onChange=${() => setF({ ...f, team_points: m.id })} />
+          <span><b>${m.label}</b> — ${m.desc}</span></label>`)}
+      </div>` : null}
+      <//>
+      <${FormSection} title="Ostrzeżenia i punkty karne">
+        <label class="field full"><span>Limit ostrzeżeń</span><input class="w-num" type="number" min="0" max="99" step="1" value=${f.warning_limit} onInput=${set('warning_limit')} />
+          <small class="muted">Po tylu ostrzeżeniach moderator wybiera karę. 0 = sezon nie liczy ostrzeżeń.</small></label>
+        <div class="field rules-field"><span>Regulamin punktów karnych (opcjonalnie)</span>
+          <${LicenseRulesEditor} rules=${f.license_rules} onChange=${(license_rules) => setF({ ...f, license_rules })} />
+          <small class="muted">Progi są tylko informacją dla kierowców — widać je w Klasyfikacja → Punkty karne. Strona niczego sama nie egzekwuje.</small>
+        </div>
+      <//>`
+      : html`<p class="hint">Pojedyncze wydarzenie nie ma klasyfikacji, więc nie ustawia się w nim punktacji — wyniki pokazują pozycje i czasy.</p>`}
+
+    <${FormSection} title="Na stronie głównej">
+      <div class="field full"><span>Na stronie „trwa” już przed startem</span>
+        <${DurationInput} value=${f.live_before_minutes || null} placeholder=${0} onChange=${(v) => setF({ ...f, live_before_minutes: v || 0 })} />
+        <small class="muted">Start wyścigu to godzina startu jazdy. Jeśli lobby i transmisja ruszają wcześniej, ustaw np. 30 min — wtedy ${other ? 'wyścigi wydarzenia' : 'wyścigi sezonu'} są w „Trwa teraz” (z transmisją) już tyle przed startem. 0 = od startu.</small>
+      </div>
+    <//>
     <div class="form-actions">
       <button class="btn btn-accent">${isNew ? (other ? 'Utwórz wydarzenie' : 'Utwórz sezon') : 'Zapisz ustawienia'}</button>
       ${onCancel ? html`<button type="button" class="btn" onClick=${onCancel}>Anuluj</button>` : null}

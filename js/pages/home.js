@@ -1,7 +1,7 @@
 import { useState, useMemo } from '../../vendor/preact-htm.js';
 import {
   html, useAsync, loadCurrentBundle, loadSeasonBundle, seasonBase, Loader, SeasonWip, seasonReady, sessionLabel, seriesBase, Flag, TeamTag, DriverLink, PosBadge, Countdown, formatDate, shortDate,
-  timeState, raceTimeState, formatHours, streamsFromUrl, watchUrl, youtubeId, StreamLinks, LiveBadge,
+  enduranceTimeState, raceTimeState, formatHours, streamsFromUrl, watchUrl, youtubeId, StreamLinks, LiveBadge,
 } from '../ui.js';
 import { computeStandings, carClass, seasonClasses, seasonStyle } from '../scoring.js';
 import { classBundle } from './league.js';
@@ -119,7 +119,7 @@ function collectEvents(d) {
       crews: crews.length, links: streamsFromUrl(ev.stream_url),
     };
   };
-  const endState = (ev) => timeState(ev.start_at, (Number(ev.duration_hours) || 2) * 60, now);
+  const endState = (ev) => enduranceTimeState(ev, now);
   const lobbyItem = (l) => ({ key: l.id, type: 'lobby', date: l.start_at, href: `#/inne/lobby/${l.id}`, title: l.title, sub: lobbyMeta(l) || 'Transmisja', links: l });
   const leagues = (live) => [
     ...leagueItems(d.f1, 'f1', live),

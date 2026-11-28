@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, seasonUnit, sessionLabel, Flag, TeamTag, PosBadge, attempt, formatDate, raceTimeState, DEFAULT_RACE_MINUTES, formatMinutes, STREAMS } from '../ui.js';
+import { html, seasonUnit, sessionLabel, Flag, TeamTag, PosBadge, attempt, formatDate, raceTimeState, DEFAULT_RACE_MINUTES, formatMinutes, STREAMS, liveBeforeOf, liveWindowText } from '../ui.js';
 import {
   computeRaceByClass, computeStandings, parseTime, formatDuration, penaltyLabel, carClass,
-  STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, SPRINT_POINTS, licenseTable, licenseLabel,
+  STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, SPRINT_POINTS, licenseLabel, warningsLabel, warningLimit, disciplineTable, nextRaceBans, NEXT_RACE_BAN,
 } from '../scoring.js';
 import { lineupAt, teamSeats, startingSeats } from '../lineup.js';
 import { StepBar, NextStep, DurationInput } from './common.js';
@@ -76,16 +76,17 @@ function PreRace({ b, race, reload }) {
     if (url && !/^https?:\/\//i.test(url)) return alert('Podaj pełny adres, np. https://www.youtube.com/live/…');
     return patch({ [key]: url || null });
   };
-  const minutes = race.duration_minutes || DEFAULT_RACE_MINUTES;
-  const end = race.race_date ? new Date(new Date(race.race_date).getTime() + minutes * 60000) : null;
+  const before = liveBeforeOf(race.season_id);
   return html`
     <h3>Przed wyścigiem</h3>
-    <p class="muted">W trakcie wyścigu (od startu przez podany czas) wyścig jest na stronie głównej w sekcji <b>„Trwa teraz”</b> —
-      z transmisją YouTube w tle i przyciskiem <b>„Oglądaj”</b>. Po tym czasie znika z „trwających”, ale wyniki i tak trzeba zatwierdzić.</p>
+    <p class="muted">W trakcie wyścigu wyścig jest na stronie głównej w sekcji <b>„Trwa teraz”</b> — z transmisją YouTube w tle
+      i przyciskiem <b>„Oglądaj”</b>. Po czasie trwania znika z „trwających”, ale wyniki i tak trzeba zatwierdzić. ${`Start to godzina startu jazdy. ${before
+        ? `„Trwa” zaczyna się ${formatMinutes(before)} przed startem — zmienisz to w Ustawieniach ${b.season.series === 'inne' ? 'wydarzenia' : 'sezonu'}.`
+        : `Jeśli lobby i transmisja ruszają wcześniej, ustaw wyprzedzenie w Ustawieniach ${b.season.series === 'inne' ? 'wydarzenia' : 'sezonu'}.`}`}</p>
     <div class="form-grid">
       <label class="field"><span>Czas trwania</span>
         <${DurationInput} value=${race.duration_minutes} placeholder=${DEFAULT_RACE_MINUTES} onChange=${(v) => patch({ duration_minutes: v })} />
-        <small class="muted">${race.race_date ? `Start ${formatDate(race.race_date)} · „trwa” do ${end.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}` : 'Ustaw datę wyścigu w kalendarzu'}${race.duration_minutes ? '' : ` (domyślnie ${formatMinutes(DEFAULT_RACE_MINUTES)})`}</small>
+        <small class="muted">${race.race_date ? `Start ${formatDate(race.race_date)} · na stronie „trwa” ${liveWindowText(race.race_date, race.duration_minutes, before)}` : 'Ustaw datę wyścigu w kalendarzu'}${race.duration_minutes ? '' : ` (domyślnie ${formatMinutes(DEFAULT_RACE_MINUTES)})`}</small>
       </label>
       <div class="field"><span>Stan</span><b>${{ upcoming: 'Przed startem', unscheduled: 'Bez terminu', live: '🔴 Trwa teraz', over: 'Czas minął — czeka na wyniki', done: '✓ Zatwierdzony' }[raceTimeState(race)]}</b></div>
       ${RACE_STREAMS.map(([key, label]) => html`<label class="field span2"><span>Transmisja ${label}</span>
@@ -162,6 +163,7 @@ function StartingLineup({ b, race, reload }) {
     <p class="small">${custom
       ? html`<span class="tile-state st-done">Ustawiony</span> ${race.start_lineup.length} kierowców startuje`
       : html`<span class="tile-state st-next">Domyślny</span> skład rundy ${race.round} z kafelka „Składy” (${rosterStart.length} kierowców)`}</p>
+    ${nextRaceBans(b, race).map((p) => html`<p class="hint warn">${`⛔ ${nick(p.driver_id)}: dyskwalifikacja z tego wyścigu${p.reason ? ` (${p.reason})` : ''} — odznacz w składzie startowym, jeśli jest zaznaczony.`}</p>`)}
     <div class="sl-grid">
       ${b.teams.map(teamCard)}
       ${noTeam.length ? html`<div class="sl-team" style=${{ '--team': '#888' }}>
@@ -545,18 +547,43 @@ function PasteImport({ b, seats, onImport }) {
 
 // ---------- krok 2: kary ----------
 
-const VALUE_LABEL = { time: 'Sekundy', points: 'Punkty', grid: 'Pozycje' };
+const VALUE_LABEL = { time: 'Sekundy', points: 'Punkty' };
+// kierowca bez wyniku w wyścigu (np. nie przyjechał): kary na wynik nic by nie zmieniły
+const ABSENT_TYPES = ['license', 'warning'];
+// kara za ostrzeżenia: DSQ z następnego wyścigu zapisujemy jako decyzję bez punktów karnych (patrz isNextRaceBan)
+const BAN = { id: 'ban', label: NEXT_RACE_BAN };
 const classOrder = (c) => CAR_CLASSES.findIndex((x) => x.id === c);
 // własne klasy wydarzeń „Inne” nie są na liście — grupujemy je po nazwie
 const byClass = (rows) => rows.sort((x, y) => classOrder(y.carClass) - classOrder(x.carClass) || String(x.carClass ?? '').localeCompare(String(y.carClass ?? '')));
 
+/** Kierowcy sezonu bez wyniku w tym wyścigu (skład rundy, rezerwa i skład startowy) — najpierw ci, którzy mieli miejsce w zespole. */
+function absentDrivers(b, race, results) {
+  const inRace = new Set(results.map((r) => r.driver_id));
+  const seats = new Map([...lineupAt(b.entries, b.rosterChanges, race.round), ...(Array.isArray(race.start_lineup) ? startingSeats(b, race) : [])]);
+  const nick = (x) => b.driverById.get(x.driver_id).nick;
+  return [...seats.values()].filter((x) => !inRace.has(x.driver_id) && b.driverById.has(x.driver_id))
+    .sort((x, y) => !x.team_id - !y.team_id || nick(x).localeCompare(nick(y), 'pl'));
+}
+
 function RacePenalties({ b, race, reload }) {
-  const [f, setF] = useState({ driver_id: '', type: 'time', value: 5, license_points: 0, reason: '' });
+  const [f, setF] = useState({ driver_id: '', type: 'time', value: 5, license_points: 0, reason: '', settle: false });
   const results = b.results.filter((r) => r.race_id === race.id);
   if (!results.length) return html`<div class="empty">Najpierw wpisz wyniki wyścigu (krok 1).</div>`;
   // pojedyncze wydarzenie: bez punktów — bez kary „odjęcie punktów” i bez kolumn punktów
   const scored = seasonHasPoints(b.season);
-  const types = scored ? PENALTY_TYPES : PENALTY_TYPES.filter((t) => t.id !== 'points');
+  const absent = absentDrivers(b, race, results);
+  const isAbsent = (id) => absent.some((x) => x.driver_id === id);
+  // ostrzeżenia: liczone w sezonie z limitem; po jego zebraniu moderator wybiera karę, która je rozlicza
+  const limit = warningLimit(b.season);
+  const discipline = disciplineTable(b);
+  const standing = (id) => discipline.find((r) => r.driver_id === id) || { points: 0, warnings: 0, balance: 0 };
+  const canSettle = (id) => limit > 0 && standing(id).warnings >= limit;
+  const settling = f.settle && canSettle(f.driver_id);
+  const typesFor = (id, settle) => [
+    ...PENALTY_TYPES.filter((t) => (scored || t.id !== 'points') && (!isAbsent(id) || ABSENT_TYPES.includes(t.id)) && !(settle && t.id === 'warning')),
+    ...(settle ? [BAN] : []),
+  ];
+  const types = typesFor(f.driver_id, settling);
   const multiClass = seasonStyle(b.season) === 'lmu';
   const racePens = b.penalties.filter((p) => p.race_id === race.id);
   const before = byClass(computeRaceByClass(race, b.season, b.results, []));
@@ -565,56 +592,76 @@ function RacePenalties({ b, race, reload }) {
   const nick = (id) => b.driverById.get(id)?.nick ?? '?';
   const selected = before.find((r) => r.driver_id === f.driver_id);
   const needsValue = f.type in VALUE_LABEL;
-  const license = licenseTable(b);
-  const driverPoints = license.find((r) => r.driver_id === f.driver_id)?.points ?? 0;
+  const pick = (driver_id, settle = false) => setF({
+    ...f, driver_id, settle, type: typesFor(driver_id, settle).some((t) => t.id === f.type) ? f.type : 'license',
+  });
+  const inList = (id) => beforeBy.has(id) || isAbsent(id);
+  const noPoints = f.type === 'warning' || f.type === BAN.id; // ostrzeżenie i punkty karne to osobne decyzje
 
   const add = async (e) => {
     e.preventDefault();
     if (!f.driver_id) return;
-    const points = Math.max(0, Math.round(Number(f.license_points) || 0));
+    const points = noPoints ? 0 : Math.max(0, Math.round(Number(f.license_points) || 0));
     if (f.type === 'license' && !points) return alert('Podaj liczbę punktów karnych');
     const row = {
-      race_id: race.id, driver_id: f.driver_id, type: f.type, value: needsValue ? Number(f.value) || 0 : 0, reason: f.reason.trim(),
-      ...(points ? { license_points: points } : {}), // kolumna dochodzi w aktualizacji bazy — zwykłe kary działają też bez niej
+      race_id: race.id, driver_id: f.driver_id, type: f.type === BAN.id ? 'license' : f.type, value: needsValue ? Number(f.value) || 0 : 0, reason: f.reason.trim(),
+      ...(points ? { license_points: points } : {}), // kolumny dochodzą w aktualizacjach bazy — zwykłe kary działają też bez nich
+      ...(settling ? { warnings_used: limit } : {}),
     };
     if (await attempt(() => db.insert('penalties', row), `Nałożono karę: ${nick(f.driver_id)} ${penaltyLabel(row)}`)) {
-      setF({ ...f, driver_id: '', reason: '', license_points: 0 });
+      setF({ ...f, driver_id: '', reason: '', license_points: 0, settle: false, type: f.type === BAN.id ? 'license' : f.type });
       reload();
     }
   };
   const remove = async (p) => {
-    if (!confirm(`Cofnąć karę ${penaltyLabel(p)} dla ${nick(p.driver_id)}?`)) return;
+    const settled = limit > 0 && p.type === 'warning' && standing(p.driver_id).balance <= 0;
+    if (!confirm(`Cofnąć karę ${penaltyLabel(p)} dla ${nick(p.driver_id)}?${settled ? '\n\nTo ostrzeżenie jest już rozliczone karą — jeśli kara też ma zniknąć, cofnij ją osobno.' : ''}`)) return;
     if (await attempt(() => db.remove('penalties', p.id), 'Kara cofnięta')) reload();
   };
 
+  const due = limit ? discipline.filter((r) => r.warnings >= limit) : [];
   return html`
+    ${due.map((r) => html`<div class="hint warn warn-due" key=${r.driver_id}>
+      <span>⚠️ <b>${nick(r.driver_id)}</b> ma ${r.warnings}/${limit} ostrzeżeń — wybierz karę, która je rozliczy.</span>
+      <button type="button" class="btn btn-sm btn-accent" disabled=${!inList(r.driver_id)} title=${inList(r.driver_id) ? '' : 'Kierowcy nie ma w tym wyścigu ani w składzie'} onClick=${() => pick(r.driver_id, true)}>Wybierz karę</button>
+    </div>`)}
     <form class="subform" onSubmit=${add}>
-      <b>Nałóż karę</b>
+      <b>${settling ? `Kara za ${warningsLabel(limit)}` : 'Nałóż karę'}</b>
       <div class="form-grid">
         <label class="field"><span>Kierowca</span>
-          <select required value=${f.driver_id} onChange=${(e) => setF({ ...f, driver_id: e.target.value })}>
+          <select required value=${f.driver_id} onChange=${(e) => pick(e.target.value)}>
             <option value="">— wybierz —</option>
-            ${before.map((r) => html`<option value=${r.driver_id}>${multiClass ? `[${r.carClass}] ` : ''}${r.finalPos ? `P${r.finalPos}` : r.status} · ${nick(r.driver_id)}</option>`)}
+            <optgroup label="Wyniki wyścigu">
+              ${before.map((r) => html`<option value=${r.driver_id}>${multiClass ? `[${r.carClass}] ` : ''}${r.finalPos ? `P${r.finalPos}` : r.status} · ${nick(r.driver_id)}</option>`)}
+            </optgroup>
+            ${absent.length ? html`<optgroup label="Nie jechali (są w sezonie)">
+              ${absent.map((x) => html`<option value=${x.driver_id}>${nick(x.driver_id)} · ${b.teamById.get(x.team_id)?.name ?? 'rezerwa'}</option>`)}
+            </optgroup>` : null}
           </select>
         </label>
         <label class="field"><span>Rodzaj kary</span>
-          <select value=${f.type} onChange=${(e) => setF({ ...f, type: e.target.value })}>
+          <select key=${`${isAbsent(f.driver_id)}-${settling}`} value=${f.type} onChange=${(e) => setF({ ...f, type: e.target.value })}>
             ${types.map((t) => html`<option value=${t.id}>${t.label}</option>`)}
           </select>
         </label>
         ${needsValue ? html`<label class="field"><span>${VALUE_LABEL[f.type]}</span>
           <input type="number" min="0" step=${f.type === 'time' ? '0.5' : '1'} value=${f.value} onInput=${(e) => setF({ ...f, value: e.target.value })} />
         </label>` : null}
-        <label class="field"><span>Punkty karne</span>
+        ${noPoints ? null : html`<label class="field"><span>Punkty karne</span>
           <input type="number" min="0" step="1" value=${f.license_points} onInput=${(e) => setF({ ...f, license_points: e.target.value })} />
-          <small class="muted">${f.driver_id ? `${nick(f.driver_id)}: ${driverPoints} w sezonie` : 'Sumują się w sezonie, niezależnie od kary na wyścig'}</small>
-        </label>
+          <small class="muted">${f.driver_id ? `${nick(f.driver_id)}: ${standing(f.driver_id).points} w sezonie` : 'Sumują się w sezonie, niezależnie od kary na wyścig'}</small>
+        </label>`}
         <label class="field span2"><span>Uzasadnienie (widoczne publicznie)</span>
           <input value=${f.reason} onInput=${(e) => setF({ ...f, reason: e.target.value })} placeholder="np. Spowodowanie kolizji w zakręcie 1" />
         </label>
       </div>
       ${f.type === 'time' && selected && selected.time_ms == null && selected.status === 'FIN' ? html`<p class="hint warn">Ten kierowca nie ma wpisanego czasu — kara czasowa nie zmieni jego pozycji.</p>` : null}
-      ${f.type === 'grid' ? html`<p class="hint">Kara na starcie jest informacyjna — uwzględnij ją w polu startowym kolejnego wyścigu.</p>` : null}
+      ${limit && f.driver_id ? html`<p class="hint">${`${nick(f.driver_id)}: ostrzeżenia ${standing(f.driver_id).warnings}/${limit} w sezonie.`}</p>` : null}
+      ${canSettle(f.driver_id) ? html`<label class="check-inline"><input type="checkbox" checked=${settling} onChange=${(e) => pick(f.driver_id, e.target.checked)} /> ${`Kara za ostrzeżenia — rozlicza ${warningsLabel(limit)}`}</label>` : null}
+      ${f.type === 'warning' && !limit && scored ? html`<p class="hint warn">Ten sezon nie liczy ostrzeżeń — decyzja będzie tylko przy wyścigu, bez licznika i bez wpisu w „Punkty karne”. Żeby je liczyć, ustaw limit ostrzeżeń w <a href=${`#/admin/${b.season.series}/${b.season.id}/start/ustawienia`}>Ustawieniach sezonu</a>.</p>` : null}
+      ${f.type === 'warning' ? html`<p class="hint">Ostrzeżenie i punkty karne to osobne decyzje — jeśli należą się oba, nałóż dwie.</p>` : null}
+      ${f.type === BAN.id ? html`<p class="hint">To informacja: w „Przed wyścigiem” następnej rundy pojawi się przypomnienie, żeby odznaczyć kierowcę w składzie startowym.</p>` : null}
+      ${isAbsent(f.driver_id) ? html`<p class="hint">Ten kierowca nie ma wyniku w tym wyścigu — można mu dać punkty karne albo ostrzeżenie. Kary na wynik (czas, punkty, DSQ) nic by nie zmieniły.</p>` : null}
       <div class="form-actions"><button class="btn btn-accent">Nałóż karę</button></div>
     </form>
 
@@ -623,16 +670,19 @@ function RacePenalties({ b, race, reload }) {
       ${racePens.map((p) => html`<li>
         <span class="badge badge-pen">${penaltyLabel(p)}</span>
         <b>${nick(p.driver_id)}</b>
+        ${beforeBy.has(p.driver_id) ? null : html`<span class="badge">bez startu</span>`}
         <span class="muted">${p.reason || '—'}</span>
         <button class="btn btn-xs btn-danger" onClick=${() => remove(p)}>Cofnij</button>
       </li>`)}
     </ul>`}
 
-    ${license.length ? html`<h3>Punkty karne w sezonie</h3>
+    ${discipline.length ? html`<h3>${limit ? 'Punkty karne i ostrzeżenia w sezonie' : 'Punkty karne w sezonie'}</h3>
       <ul class="pen-list">
-        ${license.map((r) => html`<li>
-          <span class="badge badge-pen">${licenseLabel(r.points)}</span>
+        ${discipline.map((r) => html`<li>
+          ${r.points || !limit ? html`<span class="badge badge-pen">${licenseLabel(r.points)}</span>` : null}
+          ${limit ? html`<span class=${`badge ${r.warnings >= limit ? 'badge-pen' : 'badge-warn'}`}>${`ostrzeżenia ${r.warnings}/${limit}`}</span>` : null}
           <b>${nick(r.driver_id)}</b>
+          ${r.balance < 0 ? html`<span class="muted">rozliczono więcej ostrzeżeń, niż nadano — cofnij nadmiarową karę</span>` : null}
         </li>`)}
       </ul>` : null}
 

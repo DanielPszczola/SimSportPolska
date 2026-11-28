@@ -1,9 +1,9 @@
 import { useState, useMemo, useRef, useEffect } from '../../vendor/preact-htm.js';
 import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
-  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, TrackMedia, VideoEmbed, youtubeId,
+  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
 } from '../ui.js';
-import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSprint, SPRINT_POINTS, licenseTable, licenseLabel } from '../scoring.js';
+import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSprint, SPRINT_POINTS, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
 import { bundleLineup, teamSeats } from '../lineup.js';
 import { EnduranceSection } from './endurance.js';
@@ -36,6 +36,7 @@ export function classBundle(b, cls) {
   const teamIds = new Set(teams.map((t) => t.id));
   return {
     ...b,
+    full: b.full ?? b, // cały sezon (wszystkie klasy)
     carClass: cls,
     results,
     teams,
@@ -155,11 +156,10 @@ function NextRaceStrip({ b }) {
 function Standings({ b }) {
   const [tab, setTab] = useState('drivers');
   const st = useMemo(() => computeStandings(b), [b]);
-  // punkty karne: tylko zatwierdzone wyścigi; w widoku klasy — kierowcy tej klasy
-  const license = useMemo(() => licenseTable(b, { approved: true }).filter((row) => !b.carClass || b.results.some((r) => r.driver_id === row.driver_id)), [b]);
+  const license = useMemo(() => licenseInView(b), [b]);
   if (!st.races.length) {
     if (!seasonReady(b)) return html`<${SeasonWip} />`;
-    return html`<${Empty}>Klasyfikacja pojawi się po pierwszym rozegranym wyścigu.<//>`;
+    return html`<${Empty}>Klasyfikacja pojawi się po pierwszym rozegranym wyścigu.<//><${LicenseRules} season=${b.season} />`;
   }
   return html`
     <div class="page-head">
@@ -177,17 +177,50 @@ function Standings({ b }) {
     ${tab === 'teams' && seasonStyle(b.season) === 'f1' ? html`<${TeamStandings} b=${b} st=${st} />` : null}
     ${tab === 'matrix' ? html`<${Matrix} b=${b} st=${st} />` : null}
     ${tab === 'chart' ? html`<${SeasonChart} key=${b.carClass || 'all'} b=${b} st=${st} />` : null}
-    ${tab === 'license' ? (license.length ? html`<${LicenseStandings} b=${b} rows=${license} />` : html`<${Empty}>Nikt nie ma jeszcze punktów karnych.<//>`) : null}
+    ${tab === 'license' ? html`<${LicenseRules} season=${b.season} />
+      ${license.length ? html`<${LicenseStandings} b=${b} rows=${license} />` : html`<${Empty}>${warningLimit(b.season) ? 'Nikt nie ma jeszcze punktów karnych ani ostrzeżeń.' : 'Nikt nie ma jeszcze punktów karnych.'}<//>`}` : null}
   `;
 }
 
+/**
+ * Punkty karne i ostrzeżenia do pokazania: tylko zatwierdzone wyścigi. W widoku klasy — kierowcy, którzy w niej jechali albo mają w niej
+ * miejsce (także nieobecni bez żadnego wyniku); osoby bez wyników i bez miejsca w którejkolwiek klasie (rezerwa) są w każdej.
+ */
+function licenseInView(b) {
+  const rows = disciplineTable(b, { approved: true });
+  if (!b.carClass || seasonClasses(b.season).length < 2) return rows; // jedna klasa — nie ma czego dzielić
+  const seatedIn = (x, id) => x.entries.some((e) => e.driver_id === id && e.team_id && !e.is_reserve)
+    || x.rosterChanges.some((c) => c.driver_in_id === id && c.team_id)
+    || x.sessions.some((r) => Array.isArray(r.start_lineup) && r.start_lineup.some((s) => s?.driver_id === id && x.teamIds.has(s.team_id)));
+  const view = (x) => ({ ...x, teamIds: new Set(x.teams.map((t) => t.id)) });
+  const mine = view(b), all = view(b.full);
+  const raced = (x, id) => x.results.some((r) => r.driver_id === id);
+  return rows.filter(({ driver_id: id }) => raced(b, id) || seatedIn(mine, id) || (!raced(b.full, id) && !seatedIn(all, id)));
+}
+
+/** Regulamin punktów karnych z ustawień sezonu — sama informacja, strona niczego nie egzekwuje. */
+function LicenseRules({ season }) {
+  const rules = licenseRules(season);
+  const limit = warningLimit(season);
+  if (!rules.length && !limit) return null;
+  return html`<section class="license-rules">
+    <h3>${limit ? '⚖️ Regulamin punktów karnych i ostrzeżeń' : '⚖️ Regulamin punktów karnych'}</h3>
+    <ul>
+      ${rules.map((r) => html`<li><span class="badge badge-pen">od ${r.points} pkt</span><span>${r.text}</span></li>`)}
+      ${limit ? html`<li><span class="badge badge-warn">${warningsLabel(limit)}</span><span>Kara według decyzji administracji ligi — rozlicza zebrane ostrzeżenia.</span></li>` : null}
+    </ul>
+  </section>`;
+}
+
 function LicenseStandings({ b, rows }) {
+  const limit = warningLimit(b.season);
   return html`
-    <div class="table-wrap"><table class="table">
-      <thead><tr><th>Kierowca</th><th>Decyzje</th><th class="r">Punkty</th></tr></thead>
+    <div class="table-wrap"><table class="table license-table">
+      <thead><tr><th>Kierowca</th><th class="license-items">Decyzje</th>${limit ? html`<th class="c">Ostrzeżenia</th>` : null}<th class="r">Punkty</th></tr></thead>
       <tbody>${rows.map((row) => html`<tr>
         <td><${DriverLink} driver=${b.driverById.get(row.driver_id)} /></td>
-        <td class="license-items">${row.items.map((it) => html`<div><span class="muted">${sessionLabel(it.race)}</span> · ${licenseLabel(it.points)}${it.reason ? ` — ${it.reason}` : ''}</div>`)}</td>
+        <td class="license-items">${row.items.map((it) => html`<div><span class="muted">${sessionLabel(it.race)}</span> · ${it.label}${it.reason ? ` — ${it.reason}` : ''}</div>`)}</td>
+        ${limit ? html`<td class="c nowrap"><span class=${`badge ${row.warnings >= limit ? 'badge-pen' : 'badge-warn'}`}>${`${row.warnings}/${limit}`}</span></td>` : null}
         <td class="r pts">${row.points}</td>
       </tr>`)}</tbody>
     </table></div>
@@ -348,6 +381,7 @@ export function RaceResult({ b, race, compact = false }) {
   const rows = published ? computeRace(race, b.season, b.results, b.penalties) : [];
   const pens = published ? b.penalties.filter((p) => p.race_id === race.id) : [];
   const scored = seasonHasPoints(b.season); // pojedyncze wydarzenie — bez kolumny punktów
+  const dotd = useAsync(() => loadDotd(b.season.id), [b.season.id]).data; // kierowca dnia (po zamknięciu głosowania)
   return html`<section class="race">
     ${compact ? null : html`<div class="race-head">
       <div class="race-round">${b.season.event_format === 'single' ? (isSprint(race) ? 'Sprint' : 'Wyścig') : sessionLabel(race)}${b.carClass ? html` · <span class="class-badge" style=${{ '--cls': carClass(b.carClass)?.color }}>${carClass(b.carClass)?.label}</span>` : ''}</div>
@@ -360,9 +394,9 @@ export function RaceResult({ b, race, compact = false }) {
         ${isSprint(race) ? html`<span class="badge badge-sprint" title="Punkty dla pierwszej ósemki">Sprint · punkty ${SPRINT_POINTS.join('-')}</span>` : null}
       </div>
       ${b.season.series !== 'f1' ? html`<${RaceConditions} race=${race} />` : null}
+      <${DotdResult} b=${b} result=${dotd?.get(race.id)} />
       ${race.notes ? html`<p class="muted">${race.notes}</p>` : null}
     </div>`}
-    ${compact ? null : html`<${TrackMedia} track=${track} />`}
     ${!rows.length ? html`<${Empty}>
       ${race.status === 'completed' ? 'Brak wprowadzonych wyników.' : 'Wyniki pojawią się po wyścigu.'}
       ${race.status !== 'completed' && race.race_date && new Date(race.race_date) > new Date() ? html`<${Countdown} to=${race.race_date} />` : null}
@@ -402,6 +436,7 @@ export function RaceResult({ b, race, compact = false }) {
         ${pens.map((p) => html`<li>
           <span class="badge badge-pen">${penaltyLabel(p)}</span>
           <b>${b.driverById.get(p.driver_id)?.nick ?? '?'}</b>
+          ${(b.full ?? b).results.some((r) => r.race_id === race.id && r.driver_id === p.driver_id) ? null : html`<span class="badge">bez startu</span>`}
           <span class="muted">— ${p.reason || 'bez uzasadnienia'}</span>
         </li>`)}
       </ul>

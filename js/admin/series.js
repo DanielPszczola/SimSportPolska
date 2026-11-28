@@ -1,6 +1,6 @@
 import { useState, useEffect } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, loadSeasonBundle, sessionLabel, Loader, ErrorBox, Flag, attempt, shortDate, timeState } from '../ui.js';
+import { html, useAsync, loadSeasonBundle, sessionLabel, Loader, ErrorBox, Flag, attempt, shortDate, raceTimeState } from '../ui.js';
 import { isSprint, seasonStyle } from '../scoring.js';
 import { bundleLineup } from '../lineup.js';
 import { SERIES, adminHref } from './common.js';
@@ -65,7 +65,7 @@ export function raceState(b, race) {
   if (race.status === 'completed') return 'done';
   if (b.results.some((r) => r.race_id === race.id)) return 'draft';
   // wg czasu trwania: w trakcie albo po czasie (czeka na wyniki — dopiero zatwierdzenie czyni go oficjalnym)
-  const t = timeState(race.race_date, race.duration_minutes);
+  const t = raceTimeState(race);
   if (t === 'live' || t === 'over') return t;
   return b.sessions.find((r) => r.status !== 'completed')?.id === race.id ? 'next' : 'planned';
 }

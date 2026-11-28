@@ -153,7 +153,10 @@ Kierowcy logują się kontem Discord (link **Zaloguj** w nagłówku → `#/konto
 - kierowca, który startował pod innym nickiem, może na stronie *Moje konto* wskazać swój stary profil (prośba do admina),
 - admin może powiązać dowolnego kierowcę z kontem Discord (kolumna *Discord* w bazie kierowców albo karta *Konta Discord*); profil założony automatycznie zostaje wtedy **scalony** z wybranym kierowcą — wyniki, składy i kary przechodzą na niego,
 - po powiązaniu nick i awatar kierowcy są odświeżane z Discorda przy każdym logowaniu (nazwa wyświetlana na Discordzie),
-- **prośba o nick**: w *Moje konto* kierowca klika „Zmień nick” i podaje nick używany w startach; moderator zatwierdza
+- **imię, nazwisko i nick**: przy dodawaniu i zmianie kierowcy (baza kierowców, *Moje konto*) są trzy pola. Strona składa z nich
+  jedną nazwę: „Imię Nazwisko (Nick)”, „Imię (Nick)”, a sam nick — bez nawiasu. W bazie to dalej jedno pole `nick`,
+  więc wcześniejsze wpisy w tej postaci rozpoznają się same (tekst bez nawiasu traktujemy jako nick),
+- **prośba o nick**: w *Moje konto* kierowca klika „Zmień nick” i podaje imię, nazwisko i/lub nick (razem najwyżej 40 znaków); moderator zatwierdza
   albo odrzuca prośbę w *Zarządzanie → Baza danych → Kierowcy* (lista „Prośby o zmianę nicku” nad bazą kierowców).
   Zatwierdzony nick — tak samo jak nick zmieniony ręcznie w bazie kierowców — **nie jest już nadpisywany** nickiem z Discorda
   (awatar dalej się odświeża). **Baza:** uruchom `supabase/migrations/2026-11-11_prosba_o_nick.sql`.
@@ -225,7 +228,9 @@ Jeśli wybrana runda ma już wyniki, panel ostrzega, że zmiana wpłynie na podz
    **W trakcie wyścigu**: uruchomienie i zakończenie głosowania na kierowcę dnia (patrz niżej).
 1. **Wyniki**: formularz od razu podpowiada skład startowy tego wyścigu. Kolejność ustawiasz numerem w kolumnie *Poz*.
    Można też wkleić wyniki z tekstu w formacie `Nick | Zespół | P. startowa | Pit | Najlepsze okrążenie | Czas`.
-2. **Kary**: czasowe, punktowe, DSQ, na starcie, ostrzeżenia. Widać podgląd „przed / po”.
+2. **Kary**: czasowe, punktowe, DSQ, ostrzeżenia. Widać podgląd „przed / po”.
+   Na liście kierowców jest też grupa **„Nie jechali (są w sezonie)”** — np. ktoś zgłosił obecność i nie przyjechał.
+   Takiej osobie można dać punkty karne albo ostrzeżenie (kary na wynik nie miałyby czego zmienić); przy decyzji jest „bez startu”.
    Przy każdej decyzji możesz dodać **punkty karne**, a rodzaj *Tylko punkty karne* służy do decyzji bez kary na wyścig (patrz niżej).
 3. **Zatwierdzenie**: podsumowanie, a po zatwierdzeniu publikacja wyników na stronie i przejście do kolejnej rundy.
 
@@ -234,10 +239,17 @@ także dla konstruktorów). Oś obejmuje cały kalendarz, więc linie kończą s
 pierwszą trójkę, a przyciskami nad wykresem dodajesz (do 8) lub usuwasz kierowców. Sprint liczy się do swojej rundy.
 
 **Punkty karne** to osobny, czysto informacyjny rejestr, niezależny od punktów w klasyfikacji. Sumują się w ramach sezonu.
-Strona nie ma limitów ani progów: o usunięciu kierowcy z ligi decyduje administracja, a kierowcę przenosisz do rezerwy
+**Regulamin** (progi „od tylu punktów dzieje się to”) ustawiasz w *Ustawieniach sezonu*; kierowcy widzą go w tej samej zakładce.
+To tylko informacja — strona niczego nie egzekwuje: o karze czy usunięciu z ligi decyduje administracja, a kierowcę przenosisz do rezerwy
 w kafelku *Składy*. Publicznie punkty widać w *Klasyfikacja → Punkty karne* (tylko zatwierdzone wyścigi).
 Cofnięcie decyzji w kroku *Kary* cofa też jej punkty karne.
-**Baza:** jednorazowo uruchom `supabase/migrations/2026-11-04_punkty_karne.sql` (niczego nie usuwa).
+
+**Ostrzeżenia** liczą się w sezonie, w którym ustawisz **limit ostrzeżeń** (*Ustawienia sezonu*, np. 3; 0 = sezon ich nie liczy).
+Ostrzeżenie i punkty karne to osobne decyzje. Licznik (np. 2/3) widać w kroku *Kary* i publicznie w *Klasyfikacja → Punkty karne*.
+Po zebraniu limitu krok *Kary* przypomina o tym, a moderator sam wybiera karę: punkty karne, karę na wynik albo
+**dyskwalifikację z następnego wyścigu** (informacja — w *Przed wyścigiem* następnej rundy jest przypomnienie o składzie startowym).
+Ta kara rozlicza ostrzeżenia: licznik spada, a historia zostaje. Cofnięcie kary przywraca licznik.
+**Baza:** jednorazowo uruchom `supabase/migrations/2026-11-04_punkty_karne.sql`, dla regulaminu `supabase/migrations/2026-11-24_regulamin_punktow.sql`, a dla licznika ostrzeżeń `supabase/migrations/2026-11-24_ostrzezenia.sql` (niczego nie usuwają).
 
 Stany kafelków: *Zaplanowany*, *Następny*, *Do zatwierdzenia* (są wyniki, ale nie są opublikowane), *Zatwierdzony*.
 Kary i składy można poprawiać także po zatwierdzeniu.
@@ -288,7 +300,7 @@ Ten sam obiekt (np. Spa) występuje osobno w każdej kategorii, z własnymi mate
 
 Dzięki temu sezon F1 widzi w kalendarzu tylko tory F1 i nigdy nie pokaże przejazdu GT3. Sezon LMU widzi tory klas
 Hypercar / LMP / GT3. Przycisk „Kopiuj do kategorii…” tworzy ten sam tor w innej kategorii, bez obrazka i filmu.
-Nitka toru i film pojawiają się na stronie wyścigu, a miniatura nitki także w kalendarzu. Film ładuje się dopiero
+Nitka toru i film pojawiają się w kalendarzu. W zakładce *Wyniki* ich nie ma — jest tam za to kierowca dnia. Film ładuje się dopiero
 po kliknięciu.
 
 ## Le Mans Ultimate
@@ -353,6 +365,12 @@ Od startu przez ten czas wydarzenie jest na stronie głównej w sekcji **„Trwa
 w proporcjach YouTube, transmisja YouTube (wyciszona) w tle i przycisk **„Oglądaj”**. Po tym czasie wydarzenie znika
 z „trwających” i z nadchodzących — ale wyniki dalej trzeba wpisać i zatwierdzić, żeby były oficjalne
 (oś sezonu w panelu pokazuje wtedy „Czeka na wyniki”).
+
+**Wcześniej i dłużej niż sama jazda:** start to godzina startu jazdy. Jeśli lobby i transmisja ruszają wcześniej, ustaw
+w *Ustawieniach sezonu / wydarzenia* pole **„Na stronie »trwa« już przed startem”** (np. 30 min) — dotyczy wszystkich wyścigów
+sezonu. Event Endurance ma przy sobie to samo pole oraz **„Dodatkowy czas po wyścigu”** (treningi, kwalifikacje, ceremonia —
+np. Le Mans 8 h + 30 min); panel pokazuje wyliczone okno „trwa”, np. 18:30 – 03:30.
+**Baza:** uruchom `supabase/migrations/2026-11-15_czas_wydarzenia.sql` (domyślnie 0 — bez zmian w działaniu).
 
 - **Wyścigi lig i eventów:** kafelek wyścigu → krok **„Przed wyścigiem”** — czas trwania i linki do transmisji
   (YouTube, Twitch, TikTok). Linki są też w kafelku kalendarza, a w trakcie wyścigu — w pasku „Trwa teraz” nad stroną ligi.

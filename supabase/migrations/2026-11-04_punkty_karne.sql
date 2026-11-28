@@ -13,7 +13,7 @@ declare
 begin
   select conname into c from pg_constraint
   where conrelid = 'public.penalties'::regclass and contype = 'c'
-    and pg_get_constraintdef(oid) like '%warning%' and pg_get_constraintdef(oid) not like '%license%';
+    and pg_get_constraintdef(oid) like '%''warning''%' and pg_get_constraintdef(oid) not like '%''license''%'; -- reguła typu kary (wartości w cudzysłowie — nie kolumna warnings_used)
   if c is not null then
     execute format('alter table public.penalties drop constraint %I', c);
   end if;

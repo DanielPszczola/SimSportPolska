@@ -1,6 +1,6 @@
 import { useEffect, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, cached, Loader, ErrorBox, Empty, Flag, DriverLink, Countdown, formatDate, formatHours, VideoEmbed, youtubeId, timeState, LiveBadge } from '../ui.js';
+import { html, useAsync, cached, Loader, ErrorBox, Empty, Flag, DriverLink, Countdown, formatDate, formatHours, VideoEmbed, youtubeId, enduranceTimeState, LiveBadge } from '../ui.js';
 import { carClass } from '../scoring.js';
 import { SectionHead, LmuTopNav } from './section.js';
 
@@ -124,7 +124,7 @@ export function EnduranceEvent({ ev, d, focused = false }) {
   const crews = d.crewsOf(ev.id);
   const finished = ev.status === 'finished';
   const future = ev.start_at && new Date(ev.start_at) > new Date();
-  const live = !finished && timeState(ev.start_at, (Number(ev.duration_hours) || 2) * 60) === 'live';
+  const live = !finished && enduranceTimeState(ev) === 'live';
   return html`<article ref=${ref} class=${`end-event ${finished ? 'finished' : ''} ${focused ? 'focused' : ''}`} id=${`event-${ev.id}`}>
     <header class="end-head">
       <div>

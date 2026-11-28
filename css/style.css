@@ -450,10 +450,6 @@ textarea { width: 100%; resize: vertical; }
 .race-summary { display: flex; gap: 12px; align-items: center; background: var(--bg-2); border-radius: 10px; padding: 12px 16px; margin: 10px 0; }
 
 /* ---------- tory: nitka i film ---------- */
-.track-media { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin: 0 0 18px; align-items: center; }
-.track-media:has(> :only-child) { grid-template-columns: minmax(0, 640px); }
-.track-layout { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; justify-content: center; }
-.track-layout img { max-width: 100%; max-height: 300px; object-fit: contain; }
 .video-frame { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); background: #000; }
 .video-frame iframe { width: 100%; height: 100%; border: 0; }
 .video-thumb { padding: 0; cursor: pointer; font: inherit; color: #fff; }
@@ -464,7 +460,6 @@ textarea { width: 100%; resize: vertical; }
   background: #e10600; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
 }
 .video-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: left; font-weight: 700; background: linear-gradient(transparent, rgba(0, 0, 0, .8)); }
-@media (max-width: 760px) { .track-media { grid-template-columns: 1fr; } }
 
 .cat-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
 .cat-tab { background: var(--bg-2); color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 700; cursor: pointer; }
@@ -952,6 +947,21 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .account-nick { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-top: 4px; width: 100%; }
 .account-nick.pending { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--gold) 12%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent); }
 .account-nick .inline-form { margin: 0; width: 100%; }
+.nick-form { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.nick-form .form-actions { margin: 0; }
+.nick-fields { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.inline-form .nick-fields { flex: 1 1 340px; }
+.nick-fields-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.nick-fields-row label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nick-fields-row span { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.nick-fields-row input { width: 100%; min-width: 0; }
+.nick-fields > small { overflow-wrap: anywhere; }
+.nick-fields > small.hint { margin: 0; padding: 4px 8px; }
+@media (max-width: 520px) { .nick-fields-row { grid-template-columns: 1fr 1fr; } .nick-fields-row label:last-child { grid-column: 1 / -1; } }
+.nick-cell { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 700; color: var(--text); cursor: pointer; text-align: left; }
+.nick-cell:hover { color: var(--accent); }
+.nick-edit { display: flex; flex-direction: column; gap: 6px; min-width: 300px; }
+.nick-edit-actions { display: flex; gap: 6px; }
 .account-nick .inline-form input { flex: 1 1 200px; }
 .nick-requests { margin-bottom: 16px; border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
 .driver-avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(255, 255, 255, .25); }
@@ -1543,6 +1553,30 @@ body.has-dotd-float .site-footer { padding-bottom: 96px; }
 
 /* ---------- Punkty karne ---------- */
 .license-items { font-size: .88rem; overflow-wrap: anywhere; }
+.license-rules { margin: 0 0 18px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: var(--radius); }
+.license-rules h3 { margin: 0 0 8px; }
+.license-rules ul { list-style: none; margin: 0; padding: 0; }
+.license-rules li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.license-rules li:first-child { border-top: 0; }
+.license-rules .badge { flex: none; margin-left: 0; white-space: nowrap; }
+.form-section { margin: 0 0 16px; padding: 14px 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.form-section > legend { padding: 0 8px; font-weight: 900; font-size: .92rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.form-section .full { grid-column: 1 / -1; }
+.form-section .field.checks { justify-content: center; }
+.rules-field { grid-column: 1 / -1; max-width: 760px; }
+.warn-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.rules-edit { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.rule-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+.rule-row > input { flex: 1 1 220px; width: auto; min-width: 0; }
+@media (max-width: 640px) {
+  .license-table tr { display: flex; flex-wrap: wrap; align-items: center; }
+  .license-table tr > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .license-table tr > .c { flex: 0 0 104px; }
+  .license-table tr > .r { flex: 0 0 76px; }
+  .license-table th.license-items { display: none; }
+  .license-table td.license-items { order: 9; flex: 1 0 100%; border-top: 0; padding-top: 0; }
+  .license-table td.license-items div { padding: 2px 0; }
+}
 .license-badge { flex: none; margin-left: 0; }
 
 /* ---------- Klasyfikacja: wykres punktów na przestrzeni sezonu ---------- */

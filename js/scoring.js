@@ -69,7 +69,6 @@ export const PENALTY_TYPES = [
   { id: 'time', label: 'Kara czasowa (+s)' },
   { id: 'points', label: 'Odjęcie punktów' },
   { id: 'dsq', label: 'Dyskwalifikacja z wyścigu' },
-  { id: 'grid', label: 'Cofnięcie na starcie (kolejny wyścig)' },
   { id: 'warning', label: 'Ostrzeżenie / upomnienie' },
   { id: 'license', label: 'Tylko punkty karne' },
 ];
@@ -86,15 +85,29 @@ function racePenaltyLabel(p) {
     case 'time': return `+${p.value}s`;
     case 'points': return `−${p.value} pkt`;
     case 'dsq': return 'DSQ';
-    case 'grid': return `Cofnięcie o ${p.value} poz. na starcie`;
+    case 'grid': return `Cofnięcie o ${p.value} poz. na starcie`; // dawne decyzje — rodzaju nie ma już na liście
     default: return 'Ostrzeżenie';
   }
 }
 
+/** „1 ostrzeżenie”, „3 ostrzeżenia”, „5 ostrzeżeń”. */
+export function warningsLabel(n) {
+  const v = Number(n) || 0;
+  const word = v === 1 ? 'ostrzeżenie' : v % 10 >= 2 && v % 10 <= 4 && (v % 100 < 12 || v % 100 > 14) ? 'ostrzeżenia' : 'ostrzeżeń';
+  return `${v} ${word}`;
+}
+
+// kara, która rozliczyła ostrzeżenia, ale nie daje punktów karnych ani kary na wynik = DSQ z następnego wyścigu (informacja)
+export const NEXT_RACE_BAN = 'Dyskwalifikacja z następnego wyścigu';
+const warningsUsed = (p) => Number(p.warnings_used) || 0;
+export const isNextRaceBan = (p) => p.type === 'license' && !Number(p.license_points) && warningsUsed(p) > 0;
+
 export function penaltyLabel(p) {
   const points = Number(p.license_points) || 0;
-  if (p.type === 'license') return licenseLabel(points);
-  return points ? `${racePenaltyLabel(p)} · ${licenseLabel(points)}` : racePenaltyLabel(p);
+  const base = isNextRaceBan(p) ? NEXT_RACE_BAN
+    : p.type === 'license' ? licenseLabel(points)
+      : points ? `${racePenaltyLabel(p)} · ${licenseLabel(points)}` : racePenaltyLabel(p);
+  return warningsUsed(p) ? `${base} · za ${warningsLabel(warningsUsed(p))}` : base;
 }
 
 /**
@@ -114,6 +127,52 @@ export function licenseTable({ penalties, sessions }, { approved = false } = {})
     row.items.push({ race, points, reason: p.reason });
   }
   return [...rows.values()].sort((a, b) => b.points - a.points);
+}
+
+/** Limit ostrzeżeń w sezonie (0 = sezon ich nie liczy). */
+export const warningLimit = (season) => Math.max(0, Math.round(Number(season?.warning_limit) || 0));
+
+/**
+ * Punkty karne i ostrzeżenia kierowców w sezonie: [{ driver_id, points, warnings, balance, items: [{ race, label, reason }] }].
+ * Ostrzeżenia liczymy tylko w sezonie z limitem: warnings = nadane minus rozliczone karą (warnings_used), nigdy poniżej 0;
+ * balance = to samo bez zaokrąglenia do 0 (ujemne = rozliczono za dużo). approved = tylko zatwierdzone wyścigi.
+ */
+export function disciplineTable({ season, penalties, sessions }, { approved = false } = {}) {
+  const raceById = new Map(sessions.map((r) => [r.id, r]));
+  const counted = warningLimit(season) > 0;
+  const rows = new Map();
+  for (const p of penalties) {
+    const race = raceById.get(p.race_id);
+    if (!race || (approved && race.status !== 'completed')) continue;
+    const points = Number(p.license_points) || 0;
+    const warning = counted && p.type === 'warning' ? 1 : 0;
+    const used = counted ? warningsUsed(p) : 0;
+    if (!points && !warning && !used) continue;
+    if (!rows.has(p.driver_id)) rows.set(p.driver_id, { driver_id: p.driver_id, points: 0, balance: 0, items: [] });
+    const row = rows.get(p.driver_id);
+    row.points += points;
+    row.balance += warning - used;
+    row.items.push({ race, label: warning || used ? penaltyLabel(p) : licenseLabel(points), reason: p.reason });
+  }
+  return [...rows.values()].map((r) => ({ ...r, warnings: Math.max(0, r.balance) }))
+    .sort((a, b) => b.points - a.points || b.warnings - a.warnings);
+}
+
+/** Dyskwalifikacje z poprzedniego wyścigu obejmujące ten wyścig (następna runda po decyzji) — tylko informacja dla moderatora. */
+export function nextRaceBans({ penalties, sessions }, race) {
+  const at = sessions.findIndex((r) => r.id === race.id);
+  return penalties.filter((p) => {
+    const i = sessions.findIndex((r) => r.id === p.race_id);
+    return isNextRaceBan(p) && i >= 0 && at > i && sessions[i + 1]?.round === race.round;
+  });
+}
+
+/** Regulamin punktów karnych sezonu (tylko informacja dla kierowców): progi rosnąco [{ points, text }]. */
+export function licenseRules(season) {
+  return (Array.isArray(season?.license_rules) ? season.license_rules : [])
+    .map((r) => ({ points: Math.round(Number(r?.points) || 0), text: String(r?.text ?? '').trim() }))
+    .filter((r) => r.points > 0 && r.text)
+    .sort((a, b) => a.points - b.points);
 }
 
 // ---------- czasy ----------

@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, attempt } from '../ui.js';
+import { html, useAsync, Loader, attempt, NickFields } from '../ui.js';
 import { useSession, setAccount, isDiscordUser, userLabel } from '../session.js';
 import { roleLabel } from '../admin/users.js';
 import { PrivacyNote } from './privacy.js';
@@ -116,6 +116,8 @@ function DiscordAccount({ s }) {
 }
 
 /** „Zmień nick” — prośba do administracji o nick używany w startach; po zatwierdzeniu zmienia się w wynikach i profilu. */
+const NICK_MAX = 40; // tyle przyjmuje prośba o nick w bazie (dłuższy tekst zostałby ucięty)
+
 function NickRequest({ a }) {
   const [open, setOpen] = useState(false);
   const [nick, setNick] = useState('');
@@ -134,14 +136,17 @@ function NickRequest({ a }) {
   }
   return html`<div class="account-nick">
     ${a.nick_rejected ? html`<div class="muted small">Administracja nie zatwierdziła nicku <b>${a.nick_rejected}</b>. Możesz wysłać inną prośbę.</div>` : null}
-    ${!open ? html`<button class="link small" onClick=${() => setOpen(true)}>Zmień nick →</button>` : html`
-      <form class="inline-form" onSubmit=${(e) => { e.preventDefault(); if (nick.trim()) send(nick.trim()); }}>
-        <input maxlength="40" required placeholder="Nick, którego używasz w startach" value=${nick} onInput=${(e) => setNick(e.target.value)} />
-        <button class="btn btn-sm btn-accent" disabled=${busy || nick.trim().length < 2}>${busy ? 'Wysyłanie…' : 'Wyślij prośbę'}</button>
-        <button type="button" class="btn btn-sm" onClick=${() => setOpen(false)}>Anuluj</button>
+    ${!open ? html`<button class="link small" onClick=${() => { setNick(a.driver_nick || ''); setOpen(true); }}>Zmień nick →</button>` : html`
+      <form class="nick-form" onSubmit=${(e) => { e.preventDefault(); if (nick.trim()) send(nick.trim()); }}>
+        <${NickFields} value=${a.driver_nick || ''} max=${NICK_MAX} onChange=${setNick} />
+        <div class="form-actions">
+          <button class="btn btn-sm btn-accent" disabled=${busy || nick.trim().length < 2 || nick.length > NICK_MAX || nick === a.driver_nick}>${busy ? 'Wysyłanie…' : 'Wyślij prośbę'}</button>
+          <button type="button" class="btn btn-sm" onClick=${() => setOpen(false)}>Anuluj</button>
+        </div>
       </form>
-      <div class="muted small">Podaj nick, którego używasz w startach (w grze). Zmianę zatwierdza administracja ligi — potem nick zmieni się
-        w wynikach, klasyfikacjach i na Twoim profilu i nie będzie już nadpisywany nickiem z Discorda.</div>`}
+      <div class="muted small">Podaj imię i nazwisko i/lub nick, którego używasz w startach — z imieniem lub nazwiskiem nick będzie w nawiasie.
+        Zmianę zatwierdza administracja ligi — potem nazwa zmieni się w wynikach, klasyfikacjach i na Twoim profilu i nie będzie już
+        nadpisywana nickiem z Discorda.</div>`}
   </div>`;
 }
 

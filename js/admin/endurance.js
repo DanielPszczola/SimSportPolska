@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, ErrorBox, Flag, attempt, formatDate, formatHours, timeState } from '../ui.js';
+import { html, useAsync, Loader, ErrorBox, Flag, attempt, formatDate, formatHours, enduranceTimeState, enduranceMinutes, liveWindowText } from '../ui.js';
 import { LMU_CLASSES, carClass } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, DurationInput } from './common.js';
@@ -133,7 +133,7 @@ function EventEditor({ ev, data, reload, onDeleted }) {
       <div>
         <span class="field-label">Status eventu</span>
         <div class="end-status-value">${finished ? '✓ Zakończony — wyniki są opublikowane' : 'Zaplanowany — widoczny w kalendarzu Endurance'}</div>
-        ${!finished && timeState(ev.start_at, (Number(ev.duration_hours) || 2) * 60) === 'over' ? html`<div class="hint warn">Czas eventu minął — na stronie głównej nie jest już „trwający”. Wpisz wyniki i zakończ event, żeby je opublikować.</div>` : null}
+        ${!finished && enduranceTimeState(ev) === 'over' ? html`<div class="hint warn">Czas eventu minął — na stronie głównej nie jest już „trwający”. Wpisz wyniki i zakończ event, żeby je opublikować.</div>` : null}
         ${!finished && withResults ? html`<div class="hint warn">Wpisano wyniki ${withResults} z ${crews.length} zespołów, ale event jest nadal zaplanowany — wyniki nie są jeszcze widoczne na stronie.</div>` : null}
       </div>
       ${finished
@@ -151,8 +151,15 @@ function EventEditor({ ev, data, reload, onDeleted }) {
         </select>
       </label>
       <label class="field"><span>Start</span><${DateTimeInput} value=${toLocalInput(ev.start_at)} onChange=${(v) => patch({ start_at: fromLocalInput(v) })} /></label>
-      <label class="field"><span>Długość</span><${DurationInput} value=${ev.duration_hours ? Math.round(Number(ev.duration_hours) * 60) : null} minuteStep=${15}
+      <label class="field"><span>Długość wyścigu</span><${DurationInput} value=${ev.duration_hours ? Math.round(Number(ev.duration_hours) * 60) : null} minuteStep=${15}
         onChange=${(v) => patch({ duration_hours: v ? Math.round((v / 60) * 100) / 100 : null })} /></label>
+      <label class="field"><span>„Trwa” już przed startem</span><${DurationInput} value=${ev.live_before_minutes || null} placeholder=${0}
+        onChange=${(v) => patch({ live_before_minutes: v || 0 })} />
+        <small class="muted">np. lobby i transmisja przed startem jazdy</small></label>
+      <label class="field"><span>Dodatkowy czas po wyścigu</span><${DurationInput} value=${ev.extra_minutes || null} placeholder=${0}
+        onChange=${(v) => patch({ extra_minutes: v || 0 })} />
+        <small class="muted">treningi, kwalifikacje, ceremonia — np. 30 min</small></label>
+      ${ev.start_at ? html`<p class="muted small span2">Na stronie event „trwa” <b>${liveWindowText(ev.start_at, enduranceMinutes(ev), ev.live_before_minutes)}</b> (${formatHours(enduranceMinutes(ev) / 60 + (Number(ev.live_before_minutes) || 0) / 60)} łącznie).</p>` : null}
       <label class="field span2"><span>Transmisja / powtórka (link, np. YouTube live)</span><input value=${ev.stream_url || ''} placeholder="https://www.youtube.com/live/…" onChange=${(e) => setStream(e.target.value)} /></label>
       <label class="field span2"><span>Opis (opcjonalnie)</span><input value=${ev.notes || ''} onChange=${(e) => patch({ notes: e.target.value })} placeholder="np. wyścig specjalny, start z pit lane" /></label>
     </div>

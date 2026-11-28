@@ -166,6 +166,12 @@ create table if not exists public.endurance_events (
   created_at timestamptz not null default now()
 );
 
+-- „trwa” na stronie: od live_before_minutes przed startem do końca wyścigu + extra_minutes (treningi, kwalifikacje, ceremonia)
+alter table public.endurance_events add column if not exists live_before_minutes int not null default 0
+  check (live_before_minutes between 0 and 1440);
+alter table public.endurance_events add column if not exists extra_minutes int not null default 0
+  check (extra_minutes between 0 and 1440);
+
 -- garaż: skonfigurowane auta (model, klasa, zdjęcie w malowaniu ligowym) do wyboru przy zespołach eventu
 create table if not exists public.endurance_cars (
   id uuid primary key default gen_random_uuid(),
@@ -244,18 +250,27 @@ create table if not exists public.penalties (
 
 -- punkty karne (opis: supabase/migrations/2026-11-04_punkty_karne.sql)
 alter table public.penalties add column if not exists license_points int not null default 0 check (license_points >= 0);
+-- ile ostrzeżeń rozlicza ta kara (opis: migrations/2026-11-24_ostrzezenia.sql)
+alter table public.penalties add column if not exists warnings_used int not null default 0 check (warnings_used between 0 and 99);
 do $$
 declare
   c text;
 begin
   select conname into c from pg_constraint
   where conrelid = 'public.penalties'::regclass and contype = 'c'
-    and pg_get_constraintdef(oid) like '%warning%' and pg_get_constraintdef(oid) not like '%license%';
+    and pg_get_constraintdef(oid) like '%''warning''%' and pg_get_constraintdef(oid) not like '%''license''%'; -- reguła typu kary (wartości w cudzysłowie — nie kolumna warnings_used)
   if c is not null then
     execute format('alter table public.penalties drop constraint %I', c);
   end if;
   if not exists (select 1 from pg_constraint where conrelid = 'public.penalties'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%''license''%') then
     alter table public.penalties add constraint penalties_type_check check (type in ('time', 'points', 'dsq', 'grid', 'warning', 'license'));
+  end if;
+end $$;
+
+-- reguła liczby rozliczonych ostrzeżeń — dodana, jeśli jej brakuje (wcześniejsza wersja schematu mogła ją usunąć)
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.penalties'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%warnings_used%') then
+    alter table public.penalties add constraint penalties_warnings_used_check check (warnings_used between 0 and 99);
   end if;
 end $$;
 
@@ -322,6 +337,14 @@ alter table public.seasons add column if not exists event_format text not null d
 alter table public.seasons add column if not exists roster_mode text not null default 'teams';
 alter table public.seasons add column if not exists class_defs jsonb not null default '[]'::jsonb;
 alter table public.seasons add column if not exists description text not null default '';
+-- limit ostrzeżeń w sezonie: po tylu moderator wybiera karę; 0 = sezon ich nie liczy (opis: migrations/2026-11-24_ostrzezenia.sql)
+alter table public.seasons add column if not exists warning_limit int not null default 0 check (warning_limit between 0 and 99);
+-- regulamin punktów karnych: [{points, text}] — tylko informacja (opis: migrations/2026-11-24_regulamin_punktow.sql)
+alter table public.seasons add column if not exists license_rules jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(license_rules) = 'array');
+-- ile minut przed startem jazdy wyścigi sezonu już „trwają” na stronie (opis: migrations/2026-11-15_czas_wydarzenia.sql)
+alter table public.seasons add column if not exists live_before_minutes int not null default 0
+  check (live_before_minutes between 0 and 1440);
 do $$
 declare c record;
 begin

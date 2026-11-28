@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, ErrorBox, Flag, attempt } from '../ui.js';
+import { html, useAsync, Loader, ErrorBox, Flag, attempt, NickFields } from '../ui.js';
 import { TracksAdmin } from './tracks.js';
 
 // Dane wspólne dla wszystkich sezonów i serii.
@@ -50,6 +50,8 @@ function DriversCard({ isAdmin }) {
   const accounts = useAsync(() => loadAccounts(isAdmin), [isAdmin]);
   const [nd, setNd] = useState({ nick: '', country_code: 'PL', number: '' });
   const [q, setQ] = useState('');
+  const [editing, setEditing] = useState(null); // { id, nick } — edycja nicku w wierszu
+  const [formKey, setFormKey] = useState(0);
   if ((data.loading && !data.data) || (accounts.loading && !accounts.data)) return html`<${Loader} />`;
   if (data.error) return html`<${ErrorBox} error=${data.error} />`;
   const drivers = data.data.filter((d) => d.nick.toLowerCase().includes(q.toLowerCase()));
@@ -67,13 +69,24 @@ function DriversCard({ isAdmin }) {
 
   const add = async (e) => {
     e.preventDefault();
+    if (!nd.nick.trim()) return alert('Podaj imię i nazwisko albo nick kierowcy');
     const row = { nick: nd.nick.trim(), country_code: nd.country_code.trim().toUpperCase() || null, number: nd.number === '' ? null : Number(nd.number) };
     if (await attempt(() => db.insert('drivers', row), `Dodano kierowcę ${row.nick}`)) {
       setNd({ ...nd, nick: '', number: '' });
+      setFormKey((k) => k + 1); // czyste pola imienia, nazwiska i nicku
       data.reload();
     }
   };
   const patch = async (d, p) => (await attempt(() => db.update('drivers', d.id, p))) && data.reload();
+  const saveNick = async (d) => {
+    const nick = editing.nick.trim();
+    if (!nick) return alert('Podaj imię i nazwisko albo nick kierowcy');
+    if (nick !== d.nick) {
+      if (!(await attempt(() => db.update('drivers', d.id, { nick }), `Zapisano: ${nick}`))) return;
+      data.reload();
+    }
+    setEditing(null);
+  };
   const remove = async (d) => {
     const res = await db.list('results', { eq: { driver_id: d.id } });
     if (res.length) return alert(`${d.nick} ma ${res.length} wynik(ów) w bazie — nie można go usunąć.`);
@@ -95,7 +108,7 @@ function DriversCard({ isAdmin }) {
       Do składu sezonu dodajesz ich w kafelku <b>Start sezonu</b>. Zmiana nicku kierowcy powiązanego z kontem Discord zostaje —
       logowanie nie nadpisze jej nickiem z Discorda.</p>
     <form class="inline-form" onSubmit=${add}>
-      <input required placeholder="Nick (jak w grze)" value=${nd.nick} onInput=${(e) => setNd({ ...nd, nick: e.target.value })} />
+      <${NickFields} key=${formKey} value="" onChange=${(nick) => setNd({ ...nd, nick })} />
       <input class="w-code" maxlength="2" placeholder="PL" title="Kod kraju (2 litery, ISO)" value=${nd.country_code} onInput=${(e) => setNd({ ...nd, country_code: e.target.value })} />
       <input class="w-num" type="number" min="0" max="999" placeholder="Nr" value=${nd.number} onInput=${(e) => setNd({ ...nd, number: e.target.value })} />
       <button class="btn btn-accent">+ Dodaj kierowcę</button>
@@ -104,7 +117,11 @@ function DriversCard({ isAdmin }) {
       <thead><tr><th>Nick</th><th class="c">Kraj</th><th class="c">Nr</th>${accounts.data.missing ? null : html`<th>Discord</th>`}<th class="r"></th></tr></thead>
       <tbody>
         ${drivers.map((d) => html`<tr key=${d.id}>
-          <td><input value=${d.nick} onChange=${(e) => patch(d, { nick: e.target.value.trim() })} /></td>
+          <td>${editing?.id === d.id
+            ? html`<div class="nick-edit"><${NickFields} value=${d.nick} onChange=${(nick) => setEditing({ id: d.id, nick })} />
+                <div class="nick-edit-actions"><button class="btn btn-sm btn-accent" onClick=${() => saveNick(d)}>Zapisz</button>
+                <button class="btn btn-sm" onClick=${() => setEditing(null)}>Anuluj</button></div></div>`
+            : html`<button class="nick-cell" title="Zmień imię, nazwisko lub nick" onClick=${() => setEditing({ id: d.id, nick: d.nick })}>${d.nick} <span class="muted">✎</span></button>`}</td>
           <td class="c nowrap"><${Flag} code=${d.country_code} size=${18} /> <input class="w-code" maxlength="2" value=${d.country_code || ''} onChange=${(e) => patch(d, { country_code: e.target.value.trim().toUpperCase() || null })} /></td>
           <td class="c"><input class="w-num" type="number" value=${d.number ?? ''} onChange=${(e) => patch(d, { number: e.target.value === '' ? null : Number(e.target.value) })} /></td>
           ${accounts.data.missing ? null : html`<td>${accOf(d)
