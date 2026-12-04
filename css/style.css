@@ -1624,6 +1624,9 @@ body.has-dotd-float .site-footer { padding-bottom: 96px; }
 .row-skip td { opacity: .45; }
 .row-dup td { background: rgba(240, 82, 82, .08); }
 .hint.ok { color: var(--ok); }
+.lineup-locked { border: 1px solid currentColor; border-radius: 10px; padding: 10px 14px; }
+.lineup-locked p { margin: 6px 0; }
+.lineup-locked .btn { margin-left: 4px; }
 
 /* krok „Wyniki”: zakładki Z aplikacji / Ręcznie i etapy importu */
 .results-tabs { margin: 0 0 14px; }

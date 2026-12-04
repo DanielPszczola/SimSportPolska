@@ -1,14 +1,22 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, seasonUnit, sprintOf, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
+import { html, useAsync, seasonUnit, sprintOf, sessionLabel, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
 import { WEATHER } from '../race-conditions.js';
 import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, licenseRules, warningLimit } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { F1_TEAMS_2026, LMU_CARS, LOGO_PRESETS, CAR_PRESETS } from '../team-assets.js';
 import { lineupAt } from '../lineup.js';
+import { defaultChangeRound } from './roster.js';
 import { StepBar, NextStep, ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, TimeInput, DurationInput } from './common.js';
 
 // ---------- kafelek "Start sezonu" ----------
+
+/**
+ * Blokada składu startowego: po zatwierdzeniu pierwszego wyścigu sezonu skład ze startu (entries) jest już historią —
+ * jego zmiana przepisałaby składy we wszystkich rozegranych rundach (i podział punktów zespołów). Zmiany w trakcie sezonu
+ * idą przez kafelki „Składy” między wyścigami. Zwraca pierwszą zatwierdzoną sesję albo null.
+ */
+export const lineupLock = (b) => b.sessions.find((s) => s.status === 'completed') ?? null;
 
 export function StartPanel({ b, seasons, step, nav, reload, checks }) {
   const u = seasonUnit(b.season);
@@ -18,12 +26,13 @@ export function StartPanel({ b, seasons, step, nav, reload, checks }) {
     { id: 'ustawienia', label: 'Ustawienia', note: 'nazwa, punktacja', state: 'done' },
     { id: 'kalendarz', label: 'Kalendarz', note: `${checks.races} wyścigów`, state: checks.races ? 'done' : 'todo' },
     { id: 'zespoly', label: u.many, note: `${checks.teams} ${u.gen}`, state: checks.teams ? 'done' : 'todo' },
-    { id: 'sklady', label: u.lineup, note: lmu ? `${checks.regulars} kier. z autem` : `${checks.regulars} etat. · ${checks.reserves} rez.`, state: checks.regulars ? 'done' : 'todo' },
+    { id: 'sklady', label: u.lineup, note: `${lmu ? `${checks.regulars} kier. z autem` : `${checks.regulars} etat. · ${checks.reserves} rez.`}${lineupLock(b) ? ' · 🔒' : ''}`, state: checks.regulars ? 'done' : 'todo' },
   ];
   const current = steps.some((s) => s.id === step) ? step : steps.find((s) => s.state !== 'done')?.id || 'ustawienia';
   const idx = steps.findIndex((s) => s.id === current);
   const go = (id) => nav('start', id);
   const firstRace = b.races[0];
+  const locked = lineupLock(b);
 
   return html`<section class="panel">
     <div class="panel-head">
@@ -33,8 +42,8 @@ export function StartPanel({ b, seasons, step, nav, reload, checks }) {
     <div class="panel-body">
       ${current === 'ustawienia' ? html`<${SeasonForm} season=${b.season} onSaved=${reload} />` : null}
       ${current === 'kalendarz' ? html`<${CalendarEditor} b=${b} reload=${reload} />` : null}
-      ${current === 'zespoly' ? html`<${TeamsEditor} b=${b} reload=${reload} />` : null}
-      ${current === 'sklady' ? html`<${StartingLineup} b=${b} reload=${reload} />` : null}
+      ${current === 'zespoly' ? html`<${TeamsEditor} b=${b} reload=${reload} locked=${locked} />` : null}
+      ${current === 'sklady' ? html`<${StartingLineup} b=${b} reload=${reload} nav=${nav} locked=${locked} />` : null}
     </div>
     ${idx < steps.length - 1
       ? html`<${NextStep} label=${`Dalej: ${steps[idx + 1].label}`} onClick=${() => go(steps[idx + 1].id)} />`
@@ -484,7 +493,7 @@ const matchClass = (id, targetIds) => {
   return targetIds.find((t) => [t, carClass(t)?.label].filter(Boolean).some((x) => keys.includes(String(x).toLowerCase()))) ?? null;
 };
 
-function TeamsEditor({ b, reload }) {
+function TeamsEditor({ b, reload, locked = null }) {
   const season = b.season;
   const lmu = seasonStyle(season) === 'lmu';
   const t = season.series === 'inne'
@@ -595,7 +604,9 @@ function TeamsEditor({ b, reload }) {
         <${TeamForm} team=${x} t=${t} multiClass=${multiClass} classOptions=${classOptions} onChange=${(p) => patchTeam(x, p)} />
         <div class="team-edit-actions">
           ${lmu ? html`<span class="muted small">${b.entries.filter((e) => e.team_id === x.id && !e.is_reserve).length} kierowców</span>` : null}
-          <button class="btn btn-sm btn-danger" onClick=${() => removeTeam(x)}>${t.remove}</button>
+          ${locked
+            ? html`<span class="muted small" title="Po zatwierdzeniu pierwszego wyścigu nie da się usunąć — kierowcy straciliby miejsca we wszystkich rozegranych rundach">🔒 nie do usunięcia</span>`
+            : html`<button class="btn btn-sm btn-danger" onClick=${() => removeTeam(x)}>${t.remove}</button>`}
         </div>
       </div>`)}
     </div>
@@ -621,7 +632,7 @@ function TeamsEditor({ b, reload }) {
 
 // ---------- składy startowe (F1) / przypisanie aut (liga LMU) ----------
 
-function StartingLineup({ b, reload }) {
+function StartingLineup({ b, reload, nav, locked = null }) {
   const lmu = seasonStyle(b.season) === 'lmu';
   const [add, setAdd] = useState({ driver_id: '', team_id: '' });
   const free = b.drivers.filter((d) => !b.entries.some((e) => e.driver_id === d.id));
@@ -647,13 +658,14 @@ function StartingLineup({ b, reload }) {
     ? seasonClasses(b.season).map((cls) => html`<optgroup label=${carClass(cls)?.label}>${b.teams.filter((x) => x.car_class === cls).map((x) => html`<option value=${x.id}>${x.name}</option>`)}</optgroup>`)
     : b.teams.map((x) => html`<option value=${x.id}>${x.name}</option>`));
 
+  const changeRound = locked && b.season.event_format !== 'single' ? defaultChangeRound(b) : null;
   const driverRow = (en) => html`<li key=${en.id}>
     <span class="lineup-driver"><${Flag} code=${nick(en.driver_id)?.country_code} size=${16} /> <span class="num">${nick(en.driver_id)?.number ?? ''}</span> ${nick(en.driver_id)?.nick ?? '?'}</span>
-    <select value=${en.is_reserve ? '' : en.team_id || ''} onChange=${(e) => setTeam(en, e.target.value)} title=${lmu ? 'Zmień auto' : 'Przenieś'}>
+    ${locked ? null : html`<select value=${en.is_reserve ? '' : en.team_id || ''} onChange=${(e) => setTeam(en, e.target.value)} title=${lmu ? 'Zmień auto' : 'Przenieś'}>
       <option value="">${none}</option>
       ${teamOptions()}
     </select>
-    <button class="btn btn-xs btn-danger" onClick=${() => removeEntry(en)} title="Usuń z sezonu">✕</button>
+    <button class="btn btn-xs btn-danger" onClick=${() => removeEntry(en)} title="Usuń z sezonu">✕</button>`}
   </li>`;
 
   return html`
@@ -661,7 +673,14 @@ function StartingLineup({ b, reload }) {
     <p class="muted">${lmu
       ? 'Przypisz każdemu kierowcy auto, którym jedzie. Zmiana auta w trakcie sezonu: kafelek „Składy” na osi sezonu (obowiązuje od wybranej rundy, wcześniejsze wyniki zostają).'
       : 'To skład, z którym zaczyna się sezon. Zmiany w trakcie sezonu (także między wyścigami) wprowadzasz w kafelkach „Składy” między wyścigami na osi sezonu. Obowiązują od rundy, przed którą stoi kafelek, a wcześniejsze wyniki zostają nietknięte.'}</p>
-    ${b.rosterChanges.length ? html`<p class="hint warn">W sezonie zapisano już ${b.rosterChanges.length} zmian. Zmiana na starcie wpływa na wszystkie rundy przed pierwszą zmianą.</p>` : null}
+    ${locked ? html`<div class="hint warn lineup-locked">
+      <p><b>🔒 Skład startowy jest zablokowany</b> — ${sessionLabel(locked)} (${b.trackById.get(locked.track_id)?.name ?? '?'}) jest już zatwierdzona. Zmiana składu ze startu przepisałaby składy
+        we wszystkich rozegranych rundach (także punkty ${lmu ? 'aut' : 'zespołów'}), więc tutaj można go już tylko obejrzeć.</p>
+      ${changeRound ? html`<p>Zmiany w składach (transfer, rezerwa, nowy kierowca, odejście z ${lmu ? 'auta' : 'zespołu'}) wprowadzaj w kafelku „🔁 Składy” na osi sezonu — obowiązują od wybranej rundy, a wcześniejsze wyniki zostają.
+        ${' '}<button class="btn btn-sm btn-accent" onClick=${() => nav('sklady', String(changeRound))}>Przejdź do składów przed rundą ${changeRound} →</button></p>` : null}
+      <p class="small">Błąd w składzie z pierwszej rundy? Cofnij zatwierdzenie zatwierdzonych wyścigów (krok „Zatwierdzenie”), popraw skład i zatwierdź je ponownie.</p>
+    </div>` : null}
+    ${!locked && b.rosterChanges.length ? html`<p class="hint warn">W sezonie zapisano już ${b.rosterChanges.length} zmian. Zmiana na starcie wpływa na wszystkie rundy przed pierwszą zmianą.</p>` : null}
     ${lmu && !b.teams.length ? html`<p class="hint warn">Najpierw dodaj samochody w poprzednim kroku.</p>` : null}
     <div class="lineup-grid">
       ${b.teams.map((x) => html`<div class="lineup-team" style=${{ '--team': x.color || '#888' }}>
@@ -675,7 +694,7 @@ function StartingLineup({ b, reload }) {
         <ul>${reserves.map(driverRow)}</ul>
       </div>
     </div>
-    <form class="inline-form" onSubmit=${addEntry}>
+    ${locked ? null : html`<form class="inline-form" onSubmit=${addEntry}>
       <select required value=${add.driver_id} onChange=${(e) => setAdd({ ...add, driver_id: e.target.value })}>
         <option value="">— kierowca z bazy —</option>
         ${free.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}
@@ -686,6 +705,6 @@ function StartingLineup({ b, reload }) {
       </select>
       <button class="btn btn-accent">${lmu ? '+ Dodaj kierowcę' : '+ Dodaj do składu'}</button>
       <a class="muted" href="#/admin/baza/kierowcy">Nowy kierowca? Dodaj go w Bazie danych →</a>
-    </form>
+    </form>`}
   `;
 }
