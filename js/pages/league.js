@@ -11,6 +11,7 @@ import { SectionHead, LmuTopNav } from './section.js';
 import { RaceConditions } from '../race-conditions.js';
 import { DotdButton, DotdResult, loadDotd } from './dotd.js';
 import { SeasonChart } from './chart.js';
+import { RaceReplay } from './replay.js';
 
 
 // F1: Zespoły, LMU: Samochody; pojedyncze wydarzenie („Inne”): bez klasyfikacji, kalendarz = strona wydarzenia
@@ -57,7 +58,7 @@ export function LeagueSection({ series, parts, top, fixedSeason }) {
   const season = seasons.data && (seasons.data.find((s) => s.id === seasonId) || pickSeason(seasons.data, series));
   const base = season ? seasonBase(season) : seriesBase(series);
   const bundle = useAsync(() => (season ? loadSeasonBundle(season.id) : Promise.resolve(null)), [season?.id]);
-  const [sub = fixedSeason?.event_format === 'single' ? 'kalendarz' : 'klasyfikacja', arg] = parts;
+  const [sub = fixedSeason?.event_format === 'single' ? 'kalendarz' : 'klasyfikacja', arg, view] = parts;
   const [pickedClass, setPickedClass] = useState(null);
   // stary adres profilu (#/f1/kierowca/:id) -> wspólny profil
   if (sub === 'kierowca' && arg) location.replace(`#/kierowca/${arg}`);
@@ -75,7 +76,7 @@ export function LeagueSection({ series, parts, top, fixedSeason }) {
   else if (seasons.error || bundle.error) body = html`<${ErrorBox} error=${seasons.error || bundle.error} />`;
   else if (!season) body = html`<${SeasonWip} />`;
   else if (sub === 'klasyfikacja') body = html`<${Standings} b=${b} />`;
-  else if (sub === 'wyniki') body = html`<${ResultsPage} b=${b} raceId=${arg} />`;
+  else if (sub === 'wyniki') body = html`<${ResultsPage} b=${b} raceId=${arg} view=${view} />`;
   else if (sub === 'kalendarz') body = html`<${Calendar} b=${b} focusId=${arg} />`;
   else if (isTeamList(sub)) body = html`<${TeamsGrid} b=${b} />`;
   else if (isTeamPage(sub)) body = html`<${TeamPage} teamId=${arg} />`;
@@ -348,7 +349,7 @@ function Matrix({ b, st }) {
 
 // ---------- wyniki wyścigu ----------
 
-function ResultsPage({ b, raceId }) {
+function ResultsPage({ b, raceId, view }) {
   const done = b.sessions.filter((r) => r.status === 'completed');
   const race = (raceId && b.sessions.find((r) => r.id === raceId)) || done[done.length - 1];
   if (!race && !b.races.length) return html`<${SeasonWip} />`;
@@ -371,10 +372,10 @@ function ResultsPage({ b, raceId }) {
         ${isSprint(r) ? 'Sprint' : 'Wyścig główny'}${r.status === 'completed' ? '' : html` <span class="muted small">· zaplanowany</span>`}
       </a>`)}
     </div>` : null}
-    <${RaceResult} b=${b} race=${race} />`;
+    <${RaceResult} b=${b} race=${race} view=${view} />`;
 }
 
-export function RaceResult({ b, race, compact = false }) {
+export function RaceResult({ b, race, compact = false, view = null }) {
   const track = b.trackById.get(race.track_id);
   // wyniki publikujemy dopiero po zatwierdzeniu wyścigu w panelu admina
   const published = race.status === 'completed';
@@ -382,6 +383,10 @@ export function RaceResult({ b, race, compact = false }) {
   const pens = published ? b.penalties.filter((p) => p.race_id === race.id) : [];
   const scored = seasonHasPoints(b.season); // pojedyncze wydarzenie — bez kolumny punktów
   const dotd = useAsync(() => loadDotd(b.season.id), [b.season.id]).data; // kierowca dnia (po zamknięciu głosowania)
+  // nagranie przebiegu z aplikacji (zaakceptowane w panelu) — zakładka „Przebieg”
+  const replay = !compact && published && !!race.replay_path;
+  const showReplay = replay && view === 'przebieg';
+  const resultHref = `${baseOf(b)}/wyniki/${race.id}`;
   return html`<section class="race">
     ${compact ? null : html`<div class="race-head">
       <div class="race-round">${b.season.event_format === 'single' ? (isSprint(race) ? 'Sprint' : 'Wyścig') : sessionLabel(race)}${b.carClass ? html` · <span class="class-badge" style=${{ '--cls': carClass(b.carClass)?.color }}>${carClass(b.carClass)?.label}</span>` : ''}</div>
@@ -397,7 +402,11 @@ export function RaceResult({ b, race, compact = false }) {
       <${DotdResult} b=${b} result=${dotd?.get(race.id)} />
       ${race.notes ? html`<p class="muted">${race.notes}</p>` : null}
     </div>`}
-    ${!rows.length ? html`<${Empty}>
+    ${replay ? html`<div class="session-tabs result-view-tabs" role="tablist">
+      <a role="tab" aria-selected=${!showReplay} href=${resultHref} class=${`session-tab ${showReplay ? '' : 'active'}`}>🏁 Wynik</a>
+      <a role="tab" aria-selected=${showReplay} href=${`${resultHref}/przebieg`} class=${`session-tab ${showReplay ? 'active' : ''}`}>🎬 Przebieg</a>
+    </div>` : null}
+    ${showReplay ? html`<${RaceReplay} key=${race.replay_path} b=${b} race=${race} />` : !rows.length ? html`<${Empty}>
       ${race.status === 'completed' ? 'Brak wprowadzonych wyników.' : 'Wyniki pojawią się po wyścigu.'}
       ${race.status !== 'completed' && race.race_date && new Date(race.race_date) > new Date() ? html`<${Countdown} to=${race.race_date} />` : null}
     <//>` : html`<div class="table-wrap">
@@ -430,7 +439,7 @@ export function RaceResult({ b, race, compact = false }) {
         </tbody>
       </table>
     </div>`}
-    ${pens.length && !compact ? html`<div class="stewards">
+    ${pens.length && !compact && !showReplay ? html`<div class="stewards">
       <h3>⚖️ Decyzje sędziów</h3>
       <ul>
         ${pens.map((p) => html`<li>

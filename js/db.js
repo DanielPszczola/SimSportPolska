@@ -9,6 +9,9 @@
 // uploadImage(blob, folder) -> publiczny URL obrazka
 // seasonBundle(seasonId | null, series) -> wszystkie dane sezonu jednym zapytaniem (albo null, gdy niedostępne)
 // rpc(name, args) -> wynik funkcji z bazy (np. discord_login)
+// list(..., { cols: 'id,summary' }) -> tylko wybrane kolumny; upsert(table, rows, onConflict) -> wstaw albo nadpisz
+// files: upload(bucket, path, blob, opts), download(bucket, path) -> Blob, remove(bucket, paths), publicUrl(bucket, path)
+//        (nagrania wyścigów z aplikacji; w trybie demo null)
 //
 // Po każdym zapisie wysyłane jest zdarzenie 'ssp-db-write' — czyści pamięć podręczną danych (ui.js).
 import { SUPABASE_URL, SUPABASE_ANON_KEY, PREPROD_LOGINS, loginToEmail } from './config.js';
@@ -67,8 +70,8 @@ async function createSupabaseDb() {
 
   return {
     mode: 'supabase',
-    async list(table, { eq = {}, in: inn = {}, order } = {}) {
-      let q = sb.from(table).select('*');
+    async list(table, { eq = {}, in: inn = {}, order, cols = '*' } = {}) {
+      let q = sb.from(table).select(cols);
       for (const [k, v] of Object.entries(eq)) q = q.eq(k, v);
       for (const [k, arr] of Object.entries(inn)) {
         if (!arr.length) return [];
@@ -85,6 +88,9 @@ async function createSupabaseDb() {
     },
     async update(table, id, patch) {
       return check(await sb.from(table).update(patch).eq('id', id).select().single());
+    },
+    async upsert(table, rows, onConflict) {
+      return check(await sb.from(table).upsert(rows, { onConflict }).select());
     },
     async remove(table, id) {
       check(await sb.from(table).delete().eq('id', id));
@@ -115,6 +121,22 @@ async function createSupabaseDb() {
       const { error } = await sb.storage.from(IMAGE_BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
       if (error) throw new Error(`Nie udało się wgrać pliku: ${error.message}`);
       return sb.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+    },
+    files: {
+      async upload(bucket, path, blob, { contentType, cacheControl = '3600', upsert = false } = {}) {
+        const { error } = await sb.storage.from(bucket).upload(path, blob, { contentType, cacheControl, upsert });
+        if (error) throw new Error(`Nie udało się wgrać pliku: ${error.message}`);
+      },
+      async download(bucket, path) {
+        const { data, error } = await sb.storage.from(bucket).download(path);
+        if (error) throw new Error(`Nie udało się pobrać pliku: ${error.message || 'brak pliku albo uprawnień'}`);
+        return data;
+      },
+      async remove(bucket, paths) {
+        const { error } = await sb.storage.from(bucket).remove(paths);
+        if (error) throw new Error(`Nie udało się usunąć pliku: ${error.message}`);
+      },
+      publicUrl: (bucket, path) => sb.storage.from(bucket).getPublicUrl(path).data.publicUrl,
     },
     auth: {
       async user() {

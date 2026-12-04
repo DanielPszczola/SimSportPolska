@@ -97,6 +97,10 @@ export function createLocalDb() {
     async rpc() {
       throw new Error('Ta funkcja wymaga podłączenia Supabase (nie działa w trybie demo)');
     },
+    async upsert() {
+      throw new Error('Ta funkcja wymaga podłączenia Supabase (nie działa w trybie demo)');
+    },
+    files: null,
     reset() {
       storage.del(KEY);
       storage.del(AUTH_KEY);

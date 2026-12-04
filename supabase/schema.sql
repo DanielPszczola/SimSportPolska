@@ -1618,3 +1618,225 @@ grant execute on function public.poll_vote(uuid, text[]) to authenticated;
 --  Na stronie logujesz się loginem „admin” — to konto główne (zawsze admin): pełny dostęp i nadawanie rang
 --  innym (Panel → Użytkownicy: admin / moderator / użytkownik).
 -- =====================================================================
+
+-- ========== Telemetria z aplikacji „SSP Telemetria” (opis: migrations/2026-12-02_telemetria_import.sql, 2026-12-03_telemetria_aliasy.sql, 2026-12-04_telemetria_nagrania.sql) ==========
+
+-- ---------- 2026-12-02_telemetria_import.sql ----------
+-- Aktualizacja bazy: przyjmowanie paczek z aplikacji „SSP Telemetria” (wyniki sesji z F1 25 i Le Mans Ultimate).
+-- Aplikacja po kliknięciu „Wyślij na stronę” zapisuje tu całą paczkę (plik .ssp.json, format opisany w docs/FORMAT.md)
+-- ze statusem 'pending'. Moderator przegląda ją na stronie, przypisuje do wyścigu i importuje wyniki
+-- do tabel results / penalties — to robi już strona, nie ta tabela.
+--
+-- Wysyłać, czytać i zmieniać mogą tylko moderatorzy i administratorzy (public.is_staff()), tak jak inne dane ligi.
+-- Ponowne wysłanie tej samej sesji (to samo package_id) nadpisuje paczkę, dopóki nie została zaimportowana.
+-- Paczka zaimportowana jest zamrożona: aplikacja nie może jej już nadpisać (zwróci czytelny błąd).
+-- Paczka odrzucona i wysłana ponownie wraca do statusu 'pending'.
+--
+-- Dodaje jedną tabelę. Nie zmienia i nie usuwa żadnych istniejących danych.
+-- Można uruchomić wielokrotnie (Supabase → SQL Editor → wklej → Run).
+-- Skopiuj ten plik do repozytorium strony: supabase/migrations/2026-12-02_telemetria_import.sql
+
+create table if not exists public.telemetry_imports (
+  id uuid primary key default gen_random_uuid(),
+  package_id uuid not null unique,                         -- pole "id" paczki (stałe dla jednej nagranej sesji)
+  uploaded_by uuid default auth.uid() references auth.users (id) on delete set null,
+  game text not null check (game in ('f1_25', 'lmu', 'demo')),
+  session_type text not null,                              -- race | sprint | quali | sprint_qualifying | practice | warmup | other
+  track_name text,
+  session_started_at timestamptz,
+  complete boolean not null default false,                 -- true = gra podała klasyfikację końcową
+  summary jsonb not null default '{}'::jsonb,              -- krótkie podsumowanie do listy (zwycięzca, liczba aut, okrążenia…)
+  payload jsonb not null check (jsonb_typeof(payload) = 'object' and octet_length(payload::text) <= 16777216),
+  status text not null default 'pending' check (status in ('pending', 'imported', 'rejected')),
+  race_id uuid references public.races (id) on delete set null,   -- wyścig, do którego zaimportowano wyniki
+  note text not null default '',                           -- notatka moderatora (np. powód odrzucenia)
+  imported_at timestamptz,
+  imported_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists telemetry_imports_status_idx on public.telemetry_imports (status, created_at desc);
+create index if not exists telemetry_imports_race_idx on public.telemetry_imports (race_id);
+
+alter table public.telemetry_imports enable row level security;
+
+drop policy if exists "staff read" on public.telemetry_imports;
+drop policy if exists "staff insert" on public.telemetry_imports;
+drop policy if exists "staff update" on public.telemetry_imports;
+drop policy if exists "staff delete" on public.telemetry_imports;
+create policy "staff read" on public.telemetry_imports for select to authenticated using (public.is_staff());
+create policy "staff insert" on public.telemetry_imports for insert to authenticated with check (public.is_staff());
+create policy "staff update" on public.telemetry_imports for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "staff delete" on public.telemetry_imports for delete to authenticated using (public.is_staff());
+
+-- pilnuje reguł zmiany paczki: zaimportowanej nie da się nadpisać, odrzucona po ponownym wysłaniu wraca do kolejki,
+-- znaczniki importu uzupełniają się same
+create or replace function public.telemetry_imports_guard()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  if tg_op = 'UPDATE' then
+    new.uploaded_by := old.uploaded_by;   -- autor pierwszej wysyłki się nie zmienia
+    new.created_at := old.created_at;
+    if new.payload is distinct from old.payload then
+      if old.status = 'imported' then
+        raise exception 'Ta sesja została już zaimportowana na stronie — nie można jej nadpisać. Aby wysłać ją ponownie, cofnij import na stronie (status „oczekuje”).';
+      end if;
+      if old.status = 'rejected' and new.status = 'rejected' then
+        new.status := 'pending';
+      end if;
+    end if;
+    if new.status = 'imported' and old.status is distinct from 'imported' then
+      new.imported_at := now();
+      new.imported_by := auth.uid();
+    elsif new.status <> 'imported' then
+      new.imported_at := null;
+      new.imported_by := null;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists telemetry_imports_guard on public.telemetry_imports;
+create trigger telemetry_imports_guard
+  before update on public.telemetry_imports
+  for each row execute function public.telemetry_imports_guard();
+
+grant select, insert, update, delete on public.telemetry_imports to authenticated;
+
+-- odśwież „schema cache” Supabase
+notify pgrst, 'reload schema';
+
+-- ---------- 2026-12-03_telemetria_aliasy.sql ----------
+-- Aktualizacja bazy: zapamiętane przypisania nicków z aplikacji „SSP Telemetria” do kierowców strony.
+-- Wymaga wcześniejszej aktualizacji 2026-12-02_telemetria_import.sql.
+--
+-- Przy imporcie wyników z aplikacji moderator przypisuje nick z gry (w LMU też Steam ID) do kierowcy strony.
+-- Strona zapamiętuje to przypisanie i podpowiada je przy kolejnych importach.
+-- Czytać i zmieniać mogą tylko moderatorzy i administratorzy (public.is_staff()).
+--
+-- Dodaje jedną tabelę. Nie zmienia i nie usuwa żadnych istniejących danych.
+-- Można uruchomić wielokrotnie (Supabase → SQL Editor → wklej → Run).
+
+create table if not exists public.telemetry_aliases (
+  game text not null check (game in ('f1_25', 'lmu', 'demo')),
+  alias text not null check (char_length(alias) between 1 and 100),  -- nick z gry, znormalizowany (małe litery, bez polskich znaków)
+  steam_id text,                                                      -- LMU: stały identyfikator gracza
+  driver_id uuid not null references public.drivers (id) on delete cascade,
+  updated_at timestamptz not null default now(),
+  primary key (game, alias)
+);
+create index if not exists telemetry_aliases_steam_idx on public.telemetry_aliases (game, steam_id);
+
+alter table public.telemetry_aliases enable row level security;
+drop policy if exists "staff all" on public.telemetry_aliases;
+create policy "staff all" on public.telemetry_aliases for all to authenticated using (public.is_staff()) with check (public.is_staff());
+grant select, insert, update, delete on public.telemetry_aliases to authenticated;
+
+-- odśwież „schema cache” Supabase
+notify pgrst, 'reload schema';
+
+-- ---------- 2026-12-04_telemetria_nagrania.sql ----------
+-- Aktualizacja bazy: nagranie przebiegu wyścigu z aplikacji „SSP Telemetria” i powtórka w wynikach.
+-- Wymaga wcześniejszej aktualizacji 2026-12-02_telemetria_import.sql (tabela telemetry_imports).
+--
+-- Jak to działa:
+-- 1. Aplikacja po „Wyślij na stronę” wgrywa skompresowany plik całej sesji (paczka + przebieg aut) do prywatnego
+--    miejsca w Storage: bucket „telemetria”, plik <package_id>.json.gz. Potem zapisuje wiersz w telemetry_imports
+--    (jak dotąd, ale payload bez przebiegu) z recording_path i recording_size.
+-- 2. Moderator w kroku „Wyniki → Z aplikacji” przypisuje kierowców (driver_map), zapisuje wyniki, ogląda nagranie
+--    i je akceptuje. Strona robi wtedy publiczną kopię bez Steam ID i nicków z gry: bucket „powtorki”,
+--    plik <race_id>/<znacznik czasu>.json.gz, a jej ścieżkę zapisuje w races.replay_path.
+-- 3. Zakładka „Przebieg” przy wyniku wyścigu pokazuje się tylko, gdy races.replay_path jest ustawione.
+--
+-- Wgrywać, czytać i usuwać nagrania mogą tylko moderatorzy i administratorzy (public.is_staff()).
+-- Plik zaimportowanej sesji jest zamrożony, tak jak jej payload.
+--
+-- Dodaje kolumny, dwa miejsca na pliki i reguły dostępu. Nie zmienia i nie usuwa żadnych istniejących danych.
+-- Można uruchomić wielokrotnie (Supabase → SQL Editor → wklej → Run).
+
+alter table public.telemetry_imports add column if not exists recording_path text;    -- plik w buckecie „telemetria” (null = sesja bez nagrania)
+alter table public.telemetry_imports add column if not exists recording_size integer; -- rozmiar pliku .json.gz w bajtach
+alter table public.telemetry_imports add column if not exists driver_map jsonb;       -- przypisanie z importu: { "<carKey>": "<driver_id>" }
+
+alter table public.races add column if not exists replay_path text;         -- publiczna powtórka w buckecie „powtorki”
+alter table public.races add column if not exists replay_at timestamptz;    -- kiedy moderator zaakceptował nagranie
+
+-- miejsca na pliki: surowe nagrania (prywatne) i powtórki do oglądania (publiczne, bez danych z gry o graczach)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('telemetria', 'telemetria', false, 52428800, array['application/gzip']),
+       ('powtorki', 'powtorki', true, 52428800, array['application/gzip'])
+on conflict (id) do nothing;
+
+-- plik sesji, która ma już zaimportowane wyniki, jest zamrożony (aplikacja dostanie błąd uprawnień)
+create or replace function public.telemetry_recording_writable(p_name text)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select not exists (select 1 from public.telemetry_imports where recording_path = p_name and status = 'imported');
+$$;
+grant execute on function public.telemetry_recording_writable(text) to authenticated;
+
+drop policy if exists "telemetria staff read" on storage.objects;
+drop policy if exists "telemetria staff insert" on storage.objects;
+drop policy if exists "telemetria staff update" on storage.objects;
+drop policy if exists "telemetria staff delete" on storage.objects;
+create policy "telemetria staff read" on storage.objects for select to authenticated
+  using (bucket_id = 'telemetria' and public.is_staff());
+create policy "telemetria staff insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'telemetria' and public.is_staff() and public.telemetry_recording_writable(name));
+create policy "telemetria staff update" on storage.objects for update to authenticated
+  using (bucket_id = 'telemetria' and public.is_staff() and public.telemetry_recording_writable(name))
+  with check (bucket_id = 'telemetria' and public.is_staff() and public.telemetry_recording_writable(name));
+create policy "telemetria staff delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'telemetria' and public.is_staff() and public.telemetry_recording_writable(name));
+
+drop policy if exists "powtorki public read" on storage.objects;
+drop policy if exists "powtorki staff write" on storage.objects;
+create policy "powtorki public read" on storage.objects for select
+  using (bucket_id = 'powtorki');
+create policy "powtorki staff write" on storage.objects for all to authenticated
+  using (bucket_id = 'powtorki' and public.is_staff())
+  with check (bucket_id = 'powtorki' and public.is_staff());
+
+-- reguły zmiany paczki (jak w 2026-12-02_telemetria_import.sql) + nagranie: po imporcie nie da się go podmienić
+create or replace function public.telemetry_imports_guard()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  if tg_op = 'UPDATE' then
+    new.uploaded_by := old.uploaded_by;   -- autor pierwszej wysyłki się nie zmienia
+    new.created_at := old.created_at;
+    if new.payload is distinct from old.payload
+      or new.recording_path is distinct from old.recording_path
+      or new.recording_size is distinct from old.recording_size then
+      if old.status = 'imported' then
+        raise exception 'Ta sesja została już zaimportowana na stronie — nie można jej nadpisać. Aby wysłać ją ponownie, cofnij import na stronie (status „oczekuje”).';
+      end if;
+      if old.status = 'rejected' and new.status = 'rejected' then
+        new.status := 'pending';
+      end if;
+    end if;
+    if new.status = 'imported' and old.status is distinct from 'imported' then
+      new.imported_at := now();
+      new.imported_by := auth.uid();
+    elsif new.status <> 'imported' then
+      new.imported_at := null;
+      new.imported_by := null;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+-- odśwież „schema cache” Supabase
+notify pgrst, 'reload schema';

@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, seasonUnit, sessionLabel, Flag, TeamTag, PosBadge, attempt, formatDate, raceTimeState, DEFAULT_RACE_MINUTES, formatMinutes, STREAMS, liveBeforeOf, liveWindowText } from '../ui.js';
+import { html, useAsync, seasonUnit, sessionLabel, Flag, TeamTag, PosBadge, attempt, formatDate, raceTimeState, DEFAULT_RACE_MINUTES, formatMinutes, STREAMS, liveBeforeOf, liveWindowText } from '../ui.js';
 import {
   computeRaceByClass, computeStandings, parseTime, formatDuration, penaltyLabel, carClass,
   STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, SPRINT_POINTS, licenseLabel, warningsLabel, warningLimit, disciplineTable, nextRaceBans, NEXT_RACE_BAN,
@@ -9,6 +9,7 @@ import { lineupAt, teamSeats, startingSeats } from '../lineup.js';
 import { StepBar, NextStep, DurationInput } from './common.js';
 import { classBundle } from '../pages/league.js';
 import { refreshDotdLive } from '../pages/dotd.js';
+import { AppResults } from './telemetry-import.js';
 
 // ---------- kafelek wyścigu ----------
 
@@ -27,7 +28,7 @@ export function RacePanel({ b, race, step, nav, reload }) {
   const steps = [
     { id: 'przed', label: 'Przed wyścigiem', note: [streams ? `${streams} ${streams === 1 ? 'transmisja' : 'transmisje'}` : 'transmisja, czas', Array.isArray(race.start_lineup) ? `skład: ${race.start_lineup.length}` : null].filter(Boolean).join(' · '), state: streams || Array.isArray(race.start_lineup) ? 'done' : 'info' },
     { id: 'trakcie', label: 'W trakcie wyścigu', note: dotd === 'open' ? '⭐ głosowanie trwa' : dotd === 'ended' ? 'głosowanie zakończone' : 'kierowca dnia', state: dotd === 'open' ? 'done' : 'info' },
-    { id: 'wyniki', label: 'Wyniki', note: results.length ? `${results.length} kierowców` : 'do wpisania', state: results.length ? 'done' : 'todo' },
+    { id: 'wyniki', label: 'Wyniki', note: results.length ? `${results.length} kierowców${race.replay_path ? ' · 🎬 przebieg' : ''}` : 'do wpisania', state: results.length ? 'done' : 'todo' },
     { id: 'kary', label: 'Kary', note: pens.length ? `${pens.length} decyzji` : 'brak kar', state: !results.length ? 'todo' : pens.length ? 'done' : 'info' },
     { id: 'zatwierdzenie', label: 'Zatwierdzenie', note: done ? 'opublikowany' : 'nieopublikowany', state: done ? 'done' : 'todo' },
   ];
@@ -57,7 +58,7 @@ export function RacePanel({ b, race, step, nav, reload }) {
     <div class="panel-body">
       ${current === 'przed' ? html`<${PreRace} key=${race.id} b=${b} race=${race} reload=${reload} />` : null}
       ${current === 'trakcie' ? html`<${DuringRace} key=${race.id} b=${b} race=${race} reload=${reload} />` : null}
-      ${current === 'wyniki' ? html`<${ResultsForm} key=${race.id + results.length} b=${b} race=${race} onSaved=${reload} />` : null}
+      ${current === 'wyniki' ? html`<${ResultsStep} key=${race.id + results.length} b=${b} race=${race} reload=${reload} goNext=${() => go('kary')} />` : null}
       ${current === 'kary' ? html`<${RacePenalties} b=${b} race=${race} reload=${reload} />` : null}
       ${current === 'zatwierdzenie' ? html`<${RaceSummary} b=${b} race=${race} nav=${nav} reload=${reload} />` : null}
     </div>
@@ -333,7 +334,34 @@ function toRecords(rows, raceId, season) {
   });
 }
 
-function ResultsForm({ b, race, onSaved }) {
+/**
+ * Krok „Wyniki”: zakładki „Ręcznie” (formularz, wklejanie z tekstu) i „Z aplikacji” (wyścig wysłany z aplikacji
+ * „SSP Telemetria”: przypisanie kierowców -> ten sam formularz -> akceptacja nagrania przebiegu).
+ */
+function ResultsStep({ b, race, reload, goNext }) {
+  const appOk = db.mode !== 'demo' && !!db.files;
+  // wyścig ma już wyniki z aplikacji — domyślnie otwieramy „Z aplikacji” (etap nagrania)
+  const linked = useAsync(() => (appOk ? db.list('telemetry_imports', { cols: 'id,status', eq: { race_id: race.id } }).catch(() => []) : Promise.resolve([])), [race.id]);
+  const [tab, setTab] = useState(null);
+  const existing = b.results.filter((r) => r.race_id === race.id);
+  const current = !appOk ? 'manual' : tab ?? ((linked.data || []).some((x) => x.status === 'imported') || !existing.length ? 'app' : 'manual');
+  const seats = startingSeats(b, race);
+  const classOptions = seasonClasses(b.season);
+  const teamClass = (teamId) => b.teamById.get(teamId)?.car_class || (classOptions.length === 1 ? classOptions[0] : '');
+  if (appOk && linked.loading && !tab) return html`<p class="muted">Wczytywanie…</p>`;
+  return html`
+    ${appOk ? html`<div class="session-tabs results-tabs" role="tablist">
+      <button role="tab" aria-selected=${current === 'app'} class=${`session-tab ${current === 'app' ? 'active' : ''}`} onClick=${() => setTab('app')}>📡 Z aplikacji</button>
+      <button role="tab" aria-selected=${current === 'manual'} class=${`session-tab ${current === 'manual' ? 'active' : ''}`} onClick=${() => setTab('manual')}>✍️ Ręcznie</button>
+    </div>` : null}
+    ${current === 'manual' ? html`<${ResultsForm} b=${b} race=${race} onSaved=${reload} />`
+      : html`<${AppResults} b=${b} race=${race} seats=${seats} teamClass=${teamClass} blankRow=${blankRow} hasResults=${existing.length > 0}
+          reload=${reload} goNext=${goNext}
+          renderForm=${(rows, meta, back, done) => html`<${ResultsForm} key=${meta.importId} b=${b} race=${race} onSaved=${() => { setTab('app'); done(); reload(); }} initial=${rows} fromApp=${meta} onBackToApp=${back} />`} />`}
+  `;
+}
+
+function ResultsForm({ b, race, onSaved, initial = null, fromApp = null, onBackToApp = null }) {
   const existing = b.results.filter((r) => r.race_id === race.id);
   const seats = startingSeats(b, race); // skład startowy tego wyścigu (albo skład rundy z kafelka „Składy”)
   const scored = seasonHasPoints(b.season); // pojedyncze wydarzenie — bez kolumny punktów
@@ -343,7 +371,7 @@ function ResultsForm({ b, race, onSaved }) {
   const teamClass = (teamId) => b.teamById.get(teamId)?.car_class || (classOptions.length === 1 ? classOptions[0] : '');
   const seatTeam = (driverId) => seats.get(driverId)?.team_id || '';
   // lista startuje pusta — admin dodaje kierowców wiersz po wierszu, w kolejności na mecie
-  const [rows, setRows] = useState(() => (existing.length ? rowsFromResults(existing) : []));
+  const [rows, setRows] = useState(() => initial ?? (existing.length ? rowsFromResults(existing) : []));
   const [showPaste, setShowPaste] = useState(false);
   const [busy, setBusy] = useState(false);
   const [extraDrivers, setExtraDrivers] = useState([]);
@@ -395,6 +423,18 @@ function ResultsForm({ b, race, onSaved }) {
       await db.removeWhere('results', { race_id: race.id });
       await db.insert('results', records);
     }, 'Zapisano wyniki. Dalej: kary i zatwierdzenie.');
+    if (ok && fromApp) {
+      // wyścig z aplikacji: oznacz paczkę jako zaimportowaną, zapisz przypisanie aut do kierowców (do nagrania)
+      // i zapamiętaj nicki (podpowiedź na kolejne razy) — tylko dla kierowców, którzy zostali w wynikach
+      const saved = new Set(records.map((r) => r.driver_id));
+      const now = new Date().toISOString();
+      const driverMap = Object.fromEntries(Object.entries(fromApp.driverMap || {}).filter(([, id]) => saved.has(id)));
+      await attempt(async () => {
+        await db.update('telemetry_imports', fromApp.importId, { status: 'imported', race_id: race.id, driver_map: driverMap });
+        const aliases = fromApp.aliases.filter((a) => saved.has(a.driver_id)).map((a) => ({ ...a, updated_at: now }));
+        if (aliases.length) await db.upsert('telemetry_aliases', [...new Map(aliases.map((a) => [a.alias, a])).values()], 'game,alias');
+      });
+    }
     setBusy(false);
     if (ok) onSaved();
   };
@@ -421,11 +461,14 @@ function ResultsForm({ b, race, onSaved }) {
   </select>`;
 
   return html`
-    <div class="form-actions">
+    ${fromApp ? html`<p class="hint ok">📡 Wiersze wczytane z aplikacji (${fromApp.label}). Sprawdź je i kliknij „${existing.length ? 'Zapisz zmiany' : 'Zapisz wyniki'}” — dopiero wtedy paczka zostanie oznaczona jako zaimportowana.${' '}
+      <button class="link small" onClick=${onBackToApp}>← Wróć do przypisania kierowców</button></p>
+      ${existing.length ? html`<p class="hint warn">Ten wyścig ma już zapisane wyniki — zapis je zastąpi.</p>` : null}`
+    : html`<div class="form-actions">
       ${existing.length ? html`<span class="badge">Edycja zapisanych wyników</span>` : null}
       <button class="btn btn-sm" onClick=${() => setShowPaste(!showPaste)}>${showPaste ? 'Ukryj import' : 'Wklej wyniki z tekstu'}</button>
     </div>
-    ${showPaste ? html`<${PasteImport} b=${b} seats=${seats} onImport=${(r, created) => { setExtraDrivers([...extraDrivers, ...created]); setRows(r); setShowPaste(false); }} />` : null}
+    ${showPaste ? html`<${PasteImport} b=${b} seats=${seats} onImport=${(r, created) => { setExtraDrivers([...extraDrivers, ...created]); setRows(r); setShowPaste(false); }} />` : null}`}
 
     <p class="hint">Dodawaj kierowców w kolejności na mecie (przed karami): pierwszy wiersz to P1, drugi P2 i tak dalej.
       Pomyłkę poprawisz strzałkami albo usuwając wiersz. Czas: pełny dla zwycięzcy

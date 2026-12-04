@@ -395,6 +395,44 @@ w kafelku kalendarza. Zasad pilnuje baza (funkcje `dotd_vote` / `dotd_poll` / `d
 **Baza:** jednorazowo uruchom `supabase/migrations/2026-11-01_kierowca_dnia.sql` (dodaje tabelę i funkcje — niczego nie usuwa),
 a dla uruchamiania głosowania przez moderatora `supabase/migrations/2026-11-11_kierowca_dnia_start.sql`.
 
+### Wyniki z aplikacji „SSP Telemetria”
+
+Aplikacja organizatora (osobne repozytorium `SimSportPolska_App`, F1 25 i Le Mans Ultimate) po wyścigu wysyła na stronę jedną paczkę:
+wyniki oraz (opcjonalnie) nagranie przebiegu całego wyścigu. Na żywo nic nie jest przesyłane.
+Strona niczego nie wysyła do gry. Działa tylko z bazą Supabase (w trybie demo jest ukryte).
+
+Zarządzanie → wyścig → **„Wyniki”** ma dwie zakładki: **„Z aplikacji”** i **„Ręcznie”** (ręczne wpisywanie i wklejanie z tekstu jak dotąd).
+
+**Etap 1 — wynik i przypisanie kierowców** (zakładka „Z aplikacji”):
+- lista paczek z aplikacji, przy każdej informacja, czy ma nagranie; paczkę można **odrzucić** (z powodem; odrzucone da się przywrócić);
+- **„Przypisz kierowców”**: każdy nick z gry dostaje kierowcę strony. Podpowiedzi biorą się z zapamiętanych przypisań
+  (nick albo Steam ID w LMU) i ze zgodnego nicku. Kierowców AI strona domyślnie pomija;
+- strona ostrzega przy niepełnej klasyfikacji, braku czasów, nicku zastępczym z gry i innej klasie auta niż w składzie;
+- wiersze trafiają do zwykłego formularza wyników. Zespół i klasa biorą się ze składu, nie z gry (nazwa zespołu z gry nie jest używana);
+- z paczki brane jest tylko to, co strona już zbiera: kolejność, pole startowe, status, czas, okrążenia straty,
+  najlepsze okrążenie, najszybsze okrążenie i pit stopy;
+- czas to czas końcowy z gry. Kar się nie importuje: kary strony są niezależne, dodaje się je jak zwykle w kroku „Kary” i tam są widoczne;
+- dopiero **„Zapisz wyniki”** oznacza paczkę jako zaimportowaną i zapamiętuje przypisania nicków.
+  „Cofnij import paczki” przywraca ją do oczekujących; zapisane wyniki zostają.
+
+**Etap 2 — akceptacja nagrania** (gdy paczka ma nagranie):
+- odtwarzacz pozwala przewinąć wyścig i sprawdzić, czy to właściwy wyścig i czy kierowcy są dobrze przypisani;
+- **„Akceptuj nagranie”** zapisuje publiczną kopię w Storage (bucket `powtorki`, plik `.json.gz`): tylko kierowcy strony
+  i dane wyścigu, bez Steam ID i innych danych kont z gry. Potem kreator przechodzi do kroku „Kary”;
+- „Pomiń nagranie” idzie dalej bez przebiegu, „Usuń przebieg” chowa go z wyników.
+
+**Zakładka „Przebieg”** przy opublikowanym wyniku wyścigu (`#/…/wyniki/<id>/przebieg`) pojawia się tylko, gdy nagranie zaakceptowano:
+mapa toru z autami, play/pauza, prędkość ×1–×32, pasek czasu z flagami i zdarzeniami, tabela pozycji (w LMU z podziałem na klasy)
+i szczegóły kierowcy po kliknięciu (okrążenia, sektory, stinty, zdarzenia). Widz pobiera jeden skompresowany plik
+(zwykle kilkanaście–kilkadziesiąt KB, cache przeglądarki na rok), a przeliczenia robi przeglądarka — baza nie jest obciążana.
+Surowe nagranie z aplikacji leży w prywatnym buckecie `telemetria` i po imporcie nie da się go już zmienić.
+
+**Baza** (pliki niczego nie usuwają i można je uruchamiać wielokrotnie), w tej kolejności:
+1. `supabase/migrations/2026-12-02_telemetria_import.sql` — kolejka paczek z wynikami;
+2. `supabase/migrations/2026-12-03_telemetria_aliasy.sql` — zapamiętane przypisania nicków (`telemetry_aliases`);
+3. `supabase/migrations/2026-12-04_telemetria_nagrania.sql` — nagrania: kolumny `recording_path`/`driver_map` i `races.replay_path`,
+   buckety Storage `telemetria` (prywatny) i `powtorki` (publiczny odczyt) z regułami dostępu.
+
 ## Eventy: serie i wydarzenia
 
 Zakładka **Eventy** (`#/inne`) to wydarzenia spoza lig F1 i LMU — np. seria F2 albo jednorazowy wyścig z własnymi klasami.
