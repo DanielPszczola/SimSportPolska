@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, Flag, TeamLogo, attempt, shortDate } from '../ui.js';
+import { html, Flag, TeamLogo, attempt, shortDate, NickFields } from '../ui.js';
 import { carClass, seasonClasses, seasonStyle, licenseTable, licenseLabel } from '../scoring.js';
 import { lineupAt, teamSeats, reserveSeats } from '../lineup.js';
 
@@ -109,6 +109,7 @@ function CarChanges({ b, round, reload }) {
 
   return html`
     <h3>Auta kierowców</h3>
+    <${JoinDriver} b=${b} round=${round} lmu=${true} after=${after} reload=${reload} />
     <${LicenseNote} license=${license} />
     <div class="table-wrap"><table class="table edit-table">
       <thead><tr><th>Kierowca</th><th>Auto w rundzie ${round - 1}</th><th>Auto od rundy ${round}</th></tr></thead>
@@ -133,7 +134,6 @@ function TeamChanges({ b, round, reload }) {
   const [edit, setEdit] = useState(null); // { team_id, out_id | null }
   const [inId, setInId] = useState('');
   const [note, setNote] = useState('');
-  const [newReserve, setNewReserve] = useState('');
   const nick = (id) => b.driverById.get(id)?.nick ?? '?';
   const teamName = (id) => b.teamById.get(id)?.name ?? '?';
   const seatsPerTeam = Math.max(1, ...b.teams.map((t) => teamSeats(lineupAt(b.entries, [], 1), t.id).length));
@@ -156,14 +156,6 @@ function TeamChanges({ b, round, reload }) {
     if (!confirm(`${nick(driverId)} schodzi do rezerwy od rundy ${round}? Jego dotychczasowe wyniki zostają.`)) return;
     record({ team_id: teamId, driver_out_id: driverId, driver_in_id: null }, `${nick(driverId)} przechodzi do rezerwy od R${round}`);
   };
-  const addReserve = async (e) => {
-    e.preventDefault();
-    if (!newReserve) return;
-    if (await attempt(() => db.insert('entries', { season_id: b.season.id, driver_id: newReserve, team_id: null, is_reserve: true }), 'Dodano do rezerwy')) {
-      setNewReserve('');
-      reload();
-    }
-  };
 
   const reserves = reserveSeats(after);
   const candidates = edit ? [
@@ -174,6 +166,7 @@ function TeamChanges({ b, round, reload }) {
 
   return html`
     <h3>Skład zespołów</h3>
+    <${JoinDriver} b=${b} round=${round} lmu=${false} after=${after} seatsPerTeam=${seatsPerTeam} reload=${reload} />
     <${LicenseNote} license=${license} />
     <div class="lineup-grid">
       ${b.teams.map((t) => {
@@ -207,14 +200,100 @@ function TeamChanges({ b, round, reload }) {
       <div class="lineup-team lineup-reserve">
         <div class="lineup-team-head"><span class="badge badge-reserve">Rezerwa</span> <b>${reserves.length}</b></div>
         <ul>${reserves.map((s) => html`<li><span class="lineup-driver">${myChanges.some((c) => c.driver_out_id === s.driver_id) ? html`<b class="out">▼</b>` : null} ${nick(s.driver_id)}</span><${LicenseBadge} points=${license.get(s.driver_id)} /></li>`)}</ul>
-        <form class="inline-form" onSubmit=${addReserve}>
-          <select value=${newReserve} onChange=${(e) => setNewReserve(e.target.value)}>
-            <option value="">— dodaj kierowcę do rezerwy —</option>
-            ${outsiders.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}
-          </select>
-          <button class="btn btn-xs" disabled=${!newReserve}>+ Dodaj</button>
-        </form>
       </div>
     </div>
   `;
+}
+
+
+/**
+ * Kierowca dołącza w trakcie sezonu: z bazy kierowców albo zupełnie nowy (od razu zakładany w bazie).
+ * Do zespołu / auta wchodzi zmianą od tej rundy (roster_changes), więc składy rozegranych rund zostają nietknięte.
+ * Do rezerwy (LMU: bez auta) trafia jak dotąd przez entries — rezerwa nie wpływa na punkty.
+ */
+function JoinDriver({ b, round, lmu, after, seatsPerTeam = 0, reload }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState('');       // driver_id z bazy albo 'new'
+  const [nd, setNd] = useState({ nick: '', country_code: 'PL', number: '' });
+  const [dest, setDest] = useState('');       // '' = rezerwa / bez auta, 'teamId' albo 'teamId|outId' (F1: zastępuje kierowcę)
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  const nick = (id) => b.driverById.get(id)?.nick ?? '?';
+  const outsiders = b.drivers.filter((d) => !after.has(d.id)).sort((x, y) => x.nick.localeCompare(y.nick, 'pl'));
+  const reset = () => { setOpen(false); setPick(''); setDest(''); setNote(''); setNd({ nick: '', country_code: 'PL', number: '' }); setFormKey((k) => k + 1); };
+
+  const destOptions = lmu
+    ? seasonClasses(b.season).map((cls) => html`<optgroup label=${carClass(cls)?.label}>
+        ${b.teams.filter((x) => x.car_class === cls).map((x) => html`<option value=${x.id}>${x.name}</option>`)}
+      </optgroup>`)
+    : b.teams.map((t) => {
+      const ts = teamSeats(after, t.id);
+      return html`<optgroup label=${t.name}>
+        ${ts.length < seatsPerTeam ? html`<option value=${t.id}>${t.name} — wolne miejsce</option>` : null}
+        ${ts.map((x) => html`<option value=${`${t.id}|${x.driver_id}`}>${t.name} — za ${nick(x.driver_id)} (schodzi do rezerwy)</option>`)}
+      </optgroup>`;
+    });
+
+  const save = async () => {
+    if (!pick) return alert('Wybierz kierowcę albo „Nowy kierowca”');
+    const name = nd.nick.trim();
+    if (pick === 'new' && !name) return alert('Podaj imię i nazwisko albo nick nowego kierowcy');
+    if (pick === 'new' && b.drivers.some((d) => d.nick.toLowerCase() === name.toLowerCase())) return alert(`Kierowca „${name}” jest już w bazie — wybierz go z listy.`);
+    const [teamId, outId] = dest.split('|');
+    const who = pick === 'new' ? name : nick(pick);
+    const where = teamId ? `${b.teamById.get(teamId)?.name}${outId ? ` za ${nick(outId)}` : ''}` : lmu ? 'bez auta' : 'rezerwa';
+    setBusy(true);
+    const ok = await attempt(async () => {
+      let id = pick;
+      if (pick === 'new') {
+        const d = await db.insert('drivers', { nick: name, country_code: nd.country_code.trim().toUpperCase() || null, number: nd.number === '' ? null : Number(nd.number) });
+        id = d.id;
+      }
+      if (teamId) {
+        await db.insert('roster_changes', { season_id: b.season.id, from_round: round, note: note.trim(), team_id: teamId, driver_in_id: id, driver_out_id: outId || null });
+      } else {
+        await db.insert('entries', { season_id: b.season.id, driver_id: id, team_id: null, is_reserve: true });
+      }
+    }, `${who} dołącza: ${where}${teamId ? ` od rundy ${round}` : ''}`);
+    setBusy(false);
+    if (ok) { reset(); reload(); }
+  };
+
+  if (!open) {
+    return html`<div class="form-actions join-driver-open">
+      <button class="btn btn-accent" onClick=${() => setOpen(true)}>+ Nowy kierowca dołącza w trakcie sezonu</button>
+    </div>`;
+  }
+  return html`<div class="subform join-driver">
+    <b>Nowy kierowca od rundy ${round}</b>
+    <p class="muted small">Wybierz kogoś z bazy kierowców albo załóż nowego — trafi też do „Baza danych”. ${lmu
+      ? 'Auto obowiązuje od tej rundy; wcześniejsze wyścigi zostają bez zmian.'
+      : 'Miejsce w zespole obowiązuje od tej rundy; wcześniejsze wyścigi i punkty zostają bez zmian.'}</p>
+    <div class="join-driver-grid">
+      <label><span>Kierowca</span>
+        <select value=${pick} onChange=${(e) => setPick(e.target.value)}>
+          <option value="">— kto dołącza? —</option>
+          <option value="new">+ Nowy kierowca (nie ma go jeszcze w bazie)</option>
+          ${outsiders.length ? html`<optgroup label="Z bazy kierowców (spoza składu sezonu)">${outsiders.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}</optgroup>` : null}
+        </select>
+      </label>
+      <label><span>${lmu ? 'Auto' : 'Miejsce'}</span>
+        <select value=${dest} onChange=${(e) => setDest(e.target.value)}>
+          <option value="">${lmu ? '— bez auta (na razie) —' : 'Rezerwa'}</option>
+          ${destOptions}
+        </select>
+      </label>
+    </div>
+    ${pick === 'new' ? html`<div class="inline-form join-driver-new">
+      <${NickFields} key=${formKey} value="" onChange=${(v) => setNd({ ...nd, nick: v })} />
+      <input class="w-code" maxlength="2" placeholder="PL" title="Kod kraju (2 litery, ISO)" value=${nd.country_code} onInput=${(e) => setNd({ ...nd, country_code: e.target.value })} />
+      <input class="w-num" type="number" min="0" max="999" placeholder="Nr" value=${nd.number} onInput=${(e) => setNd({ ...nd, number: e.target.value })} />
+    </div>` : null}
+    ${dest ? html`<input class="join-driver-note" placeholder="Powód (opcjonalnie, widoczny publicznie)" value=${note} onInput=${(e) => setNote(e.target.value)} />` : null}
+    <div class="form-actions">
+      <button class="btn btn-accent" disabled=${busy || !pick} onClick=${save}>${busy ? 'Zapisywanie…' : 'Zapisz'}</button>
+      <button class="btn" onClick=${reset}>Anuluj</button>
+    </div>
+  </div>`;
 }
