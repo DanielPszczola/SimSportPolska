@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, ErrorBox, attempt, formatDate } from '../ui.js';
+import { html, useAsync, Loader, ErrorBox, attempt, formatDate, ZoomImage } from '../ui.js';
 import { useSession, userLabel } from '../session.js';
 import { ImageField, DateTimeInput, toLocalInput, fromLocalInput, SERIES } from './common.js';
 import { sortPosts, PostBody } from '../pages/announcements.js';
@@ -82,7 +82,7 @@ function PostRow({ post, seasons, signups, onEdit, reload }) {
   const season = seasons.find((s) => s.id === post.form_season_id);
   const pending = signups.filter((x) => x.status === 'pending').length;
   return html`<div class="post-admin">
-    ${post.image_url ? html`<img class="post-admin-img" src=${post.image_url} alt="" />` : null}
+    ${post.image_url ? html`<${ZoomImage} imgClass="post-admin-img" src=${post.image_url} alt=${post.title || ''} loading="eager" />` : null}
     <div class="post-admin-main">
       <div class="muted small">${post.pinned ? '📌 Przypięte · ' : ''}${formatDate(post.created_at)}${post.author ? ` · ${post.author}` : ''}</div>
       <b>${post.title}</b>

@@ -3,7 +3,7 @@ import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
   seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
 } from '../ui.js';
-import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSprint, SPRINT_POINTS, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
+import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSprint, sprintPoints, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
 import { bundleLineup, teamSeats } from '../lineup.js';
 import { EnduranceSection } from './endurance.js';
@@ -343,7 +343,7 @@ function Matrix({ b, st }) {
       <span><i class="mx-p1"></i>1.</span><span><i class="mx-p2"></i>2.</span><span><i class="mx-p3"></i>3.</span>
       <span><i class="mx-pts"></i>Punkty</span><span><i class="mx-nopts"></i>Bez punktów</span><span><i class="mx-out"></i>DNF / DSQ</span>
       <span><sup class="fl-dot">●</sup> Najszybsze okrążenie</span>
-      ${st.races.some(isSprint) ? html`<span><b>S</b> Sprint (punkty ${SPRINT_POINTS.join('-')})</span>` : null}
+      ${st.races.some(isSprint) ? html`<span><b>S</b> Sprint (punkty ${sprintPoints(b.season).join('-')})</span>` : null}
     </div>`;
 }
 
@@ -396,7 +396,7 @@ export function RaceResult({ b, race, compact = false, view = null }) {
         ${track?.length_km ? html`<span>📏 ${track.length_km} km</span>` : null}
         ${race.laps ? html`<span>🔁 ${race.laps} okr.</span>` : null}
         ${race.counts === false ? html`<span class="badge badge-warn">Nie liczy się do klasyfikacji</span>` : null}
-        ${isSprint(race) ? html`<span class="badge badge-sprint" title="Punkty dla pierwszej ósemki">Sprint · punkty ${SPRINT_POINTS.join('-')}</span>` : null}
+        ${isSprint(race) ? html`<span class="badge badge-sprint" title=${`Punkty dla pierwszych ${sprintPoints(b.season).length} miejsc`}>Sprint · punkty ${sprintPoints(b.season).join('-')}</span>` : null}
       </div>
       ${b.season.series !== 'f1' ? html`<${RaceConditions} race=${race} />` : null}
       <${DotdResult} b=${b} result=${dotd?.get(race.id)} />

@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, cached, formatDate } from '../ui.js';
+import { html, cached, formatDate, ZoomImage } from '../ui.js';
 import { SignupBox, postOnHome } from './signup.js';
 import { PollBox } from './poll.js';
 
@@ -38,7 +38,7 @@ function PostCard({ post }) {
   const [open, setOpen] = useState(false);
   const long = (post.body || '').length > 280;
   return html`<article class=${`post-card ${post.pinned ? 'pinned' : ''}`}>
-    ${post.image_url ? html`<div class="post-img"><img src=${post.image_url} alt="" loading="lazy" /></div>` : null}
+    ${post.image_url ? html`<div class="post-img"><${ZoomImage} src=${post.image_url} alt=${post.title || ''} /></div>` : null}
     <div class="post-main">
       <div class="post-meta muted">${post.pinned ? html`<span class="badge badge-next">📌 Przypięte</span>` : null}
         ${formatDate(post.created_at, false)}${post.author ? ` · ${post.author}` : ''}</div>

@@ -506,3 +506,28 @@ export function VideoEmbed({ url, title }) {
   </button>`;
 }
 
+// ---------- powiększanie zdjęć ----------
+
+/**
+ * Zdjęcie z powiększeniem: kliknięcie otwiera je w całości na przyciemnionym tle.
+ * Zamyka się przyciskiem ✕, kliknięciem poza zdjęciem albo klawiszem Esc.
+ */
+export function ZoomImage({ src, alt = '', imgClass = '', loading = 'lazy' }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // strona pod spodem się nie przewija
+    window.addEventListener('keydown', onKey);
+    document.querySelector('.lightbox-close')?.focus();
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [open]);
+  return html`<button type="button" class="zoom-thumb" title="Powiększ zdjęcie" aria-label="Powiększ zdjęcie" onClick=${() => setOpen(true)}>
+      <img class=${imgClass} src=${src} alt=${alt} loading=${loading} />
+    </button>
+    ${open ? html`<div class="lightbox" role="dialog" aria-modal="true" aria-label="Powiększone zdjęcie" onClick=${() => setOpen(false)}>
+      <button type="button" class="lightbox-close" title="Zamknij (Esc)" aria-label="Zamknij" onClick=${() => setOpen(false)}>✕</button>
+      <img src=${src} alt=${alt} onClick=${(e) => e.stopPropagation()} />
+    </div>` : null}`;
+}

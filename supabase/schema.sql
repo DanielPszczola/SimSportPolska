@@ -213,7 +213,7 @@ create table if not exists public.races (
   counts boolean not null default true,  -- czy liczy się do klasyfikacji
   weather text,                          -- liga LMU: pogoda ustawiona w grze (js/race-conditions.js → WEATHER)
   game_time text,                        -- liga LMU: pora dnia w grze, godzina startu "HH:MM" (nie termin zawodów)
-  kind text not null default 'race' check (kind in ('race', 'sprint')),  -- 'sprint' = sprint w tej samej rundzie co wyścig główny (punkty 8-1)
+  kind text not null default 'race' check (kind in ('race', 'sprint')),  -- 'sprint' = sprint w tej samej rundzie co wyścig główny (punkty: seasons.sprint_points)
   notes text default '',
   created_at timestamptz not null default now()
 );
@@ -342,6 +342,8 @@ alter table public.seasons add column if not exists warning_limit int not null d
 -- regulamin punktów karnych: [{points, text}] — tylko informacja (opis: migrations/2026-11-24_regulamin_punktow.sql)
 alter table public.seasons add column if not exists license_rules jsonb not null default '[]'::jsonb
   check (jsonb_typeof(license_rules) = 'array');
+-- punkty w sprincie (weekend sprinterski); null = 8-7-6-5-4-3-2-1 jak w F1 (opis: migrations/2026-12-27_punkty_sprintu.sql)
+alter table public.seasons add column if not exists sprint_points int[];
 -- ile minut przed startem jazdy wyścigi sezonu już „trwają” na stronie (opis: migrations/2026-11-15_czas_wydarzenia.sql)
 alter table public.seasons add column if not exists live_before_minutes int not null default 0
   check (live_before_minutes between 0 and 1440);

@@ -9,6 +9,8 @@ export const DEFAULT_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 // sprint (weekend sprinterski jak we współczesnej F1): punkty dla pierwszej ósemki, bez pole i najszybszego okrążenia
 export const SPRINT_POINTS = [8, 7, 6, 5, 4, 3, 2, 1];
 export const isSprint = (race) => race?.kind === 'sprint';
+/** Punkty w sprincie: ustawione w sezonie (seasons.sprint_points), a bez ustawienia jak w F1 (8-7-6-5-4-3-2-1). */
+export const sprintPoints = (season) => (season?.sprint_points?.length ? season.sprint_points : SPRINT_POINTS);
 
 export const STATUSES = [
   { id: 'FIN', label: 'Ukończył' },
@@ -244,7 +246,7 @@ export function computeRace(race, season, results, penalties) {
   }
 
   const sprint = isSprint(race);
-  const P = sprint ? SPRINT_POINTS : season?.points?.length ? season.points : DEFAULT_POINTS;
+  const P = sprint ? sprintPoints(season) : season?.points?.length ? season.points : DEFAULT_POINTS;
   const leaderTime = classified[0]?.adjTime ?? null;
   // czasy względne: znamy tylko straty do zwycięzcy (zwycięzca ma 0), nie całkowity czas wyścigu
   const relativeTimes = rows.some((r) => r.time_ms != null && Number(r.time_ms) === 0);

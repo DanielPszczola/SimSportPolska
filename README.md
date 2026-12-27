@@ -345,18 +345,22 @@ Strona *Le Mans Ultimate* ma dwie główne zakładki:
 
 ### Weekendy sprinterskie (liga LMU)
 
-Runda może mieć oprócz wyścigu głównego **sprint**, jak we współczesnej F1. Punkty za sprint: **8-7-6-5-4-3-2-1**
-dla pierwszej ósemki (w każdej klasie osobno), bez punktów za pole i najszybsze okrążenie. Punkty ze sprintu wliczają
+Runda może mieć oprócz wyścigu głównego **sprint**, jak we współczesnej F1. Punkty za sprint ustawia się w sezonie
+(domyślnie **8-7-6-5-4-3-2-1** dla pierwszej ósemki), w każdej klasie osobno, bez punktów za pole, najszybsze okrążenie
+i bonusu za ukończenie. Punkty ze sprintu wliczają
 się do klasyfikacji, a wygrane, podia, pole, starty i remisy liczą się z wyścigów głównych.
 
 - **Włączenie:** *Zarządzanie → LMU Liga → Start sezonu → Kalendarz* — przy dodawaniu rundy zaznacz *Weekend sprinterski*
   albo w tabeli kalendarza zaznacz kolumnę *Sprint*. Pod rundą pojawi się wiersz sprintu (data, okrążenia, pogoda, pora dnia).
   Tor i „do klasyfikacji” są wspólne dla sprintu i wyścigu głównego.
+- **Punktacja sprintu:** *Start sezonu → Ustawienia → Punktacja → Punkty w sprincie* (pole widać, gdy sezon ma sprint w kalendarzu).
+  Zmiana przelicza też już zatwierdzone sprinty sezonu.
 - **Wyniki:** sprint ma na osi sezonu osobny kafelek przed wyścigiem głównym (wyniki → kary → zatwierdzenie).
   Zmiany w składach (kafelek *Składy* przed sprintem) obowiązują od całej rundy — sprintu i wyścigu głównego.
 - **Strona:** wyniki rundy mają przełącznik *Sprint / Wyścig główny*, kalendarz pokazuje „Weekend sprinterski”,
   a tabela *Runda po rundzie* ma osobną kolumnę sprintu (R3 S).
-- **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-30_sprint.sql` (dodaje tylko kolumnę `races.kind`).
+- **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-30_sprint.sql` (dodaje tylko kolumnę `races.kind`),
+  a dla własnej punktacji sprintu `supabase/migrations/2026-12-27_punkty_sprintu.sql` (kolumna `seasons.sprint_points`).
 
 ## Transmisje i „Trwa teraz”
 
