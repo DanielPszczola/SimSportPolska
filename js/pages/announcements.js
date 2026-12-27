@@ -1,4 +1,4 @@
-import { useState } from '../../vendor/preact-htm.js';
+import { useState, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, cached, formatDate, ZoomImage } from '../ui.js';
 import { SignupBox, postOnHome } from './signup.js';
@@ -23,14 +23,27 @@ export function PostBody({ text }) {
 
 const SHOWN = 3;
 
+/** 1 ogłoszenie, 2–4 ogłoszenia, 5+ ogłoszeń (12–14 ogłoszeń). */
+const postsWord = (n) => (n === 1 ? 'ogłoszenie' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ogłoszenia' : 'ogłoszeń');
+
 export function Announcements({ posts }) {
   const [all, setAll] = useState(false);
+  const ref = useRef(null);
   const list = sortPosts((posts || []).filter((p) => postOnHome(p)));
   if (!list.length) return null;
-  return html`<section class="announcements">
-    <div class="page-head"><h2>Ogłoszenia</h2></div>
+  const hidden = list.length - SHOWN;
+  const toggle = () => {
+    // po zwinięciu wracamy do początku ogłoszeń, jeśli użytkownik przewinął niżej
+    if (all && ref.current && ref.current.getBoundingClientRect().top < 0) ref.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setAll(!all);
+  };
+  return html`<section class="announcements" ref=${ref}>
+    <div class="page-head"><h2>Ogłoszenia${list.length > SHOWN ? html` <span class="post-count">${list.length}</span>` : null}</h2></div>
     <div class="post-grid">${(all ? list : list.slice(0, SHOWN)).map((p) => html`<${PostCard} key=${p.id} post=${p} />`)}</div>
-    ${list.length > SHOWN ? html`<button class="btn btn-sm post-more" onClick=${() => setAll(!all)}>${all ? 'Pokaż mniej' : `Pokaż wszystkie (${list.length})`}</button>` : null}
+    ${hidden > 0 ? html`<button class=${`btn post-more ${all ? 'open' : ''}`} aria-expanded=${all} onClick=${toggle}>
+      ${all ? html`<span aria-hidden="true">▴</span> Zwiń ogłoszenia`
+        : html`<span aria-hidden="true">▾</span> Pokaż jeszcze ${hidden} ${postsWord(hidden)} <span class="post-more-total">(wszystkich ${list.length})</span>`}
+    </button>` : null}
   </section>`;
 }
 

@@ -1290,7 +1290,16 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .post-meta .badge { margin-left: 0; }
 .post-body { white-space: pre-line; overflow-wrap: anywhere; }
 .post-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.post-more { margin-top: 12px; }
+.post-more {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 14px; padding: 13px 16px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent); border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent); font-weight: 800; font-size: .95rem;
+}
+.post-more:hover, .post-more:focus-visible { background: var(--accent); color: #111; border-style: solid; border-color: var(--accent); }
+.post-more.open { border-style: solid; background: var(--surface); color: var(--muted); border-color: var(--line); font-weight: 700; }
+.post-more.open:hover, .post-more.open:focus-visible { color: var(--text); background: var(--surface-2); border-color: var(--line); }
+.post-more-total { font-weight: 600; opacity: .75; }
+.post-count { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent); color: #111; font-size: .8rem; line-height: 1.4; }
 .post-admin-list { display: flex; flex-direction: column; gap: 10px; }
 .post-admin { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 .post-admin-img { width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
