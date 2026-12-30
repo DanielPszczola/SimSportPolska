@@ -1,10 +1,10 @@
 import { useMemo } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import {
-  html, seasonBase, seasonUnit, seasonTeamHref, seasonTeamListHref, useAsync, loadSeasonBundle, Flag, TeamTag, TeamLogo, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, sessionLabel, roleInTeam, ROLE_LABEL,
+  html, seasonBase, seasonUnit, seasonTeamHref, seasonTeamListHref, useAsync, loadSeasonBundle, Flag, TeamLogo, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, sessionLabel, roleInTeam, ROLE_LABEL, Fold, plural,
 } from '../ui.js';
-import { computeRace, computeStandings, carClass, seasonStyle, seasonHasPoints, teamPointsResolver, isSprint } from '../scoring.js';
-import { bundleLineup, teamSeats } from '../lineup.js';
+import { computeRace, computeStandings, carClass, seasonStyle, teamPointsResolver, isSprint, isSingleEvent } from '../scoring.js';
+import { bundleLineup, startingSeats, teamSeats } from '../lineup.js';
 
 /** Punkty, starty i najlepszy wynik każdego kierowcy w barwach danego zespołu w sezonie. */
 function teamDriverStats(b) {
@@ -48,6 +48,21 @@ function teamDrivers(b, teamId, stats) {
   }).sort((x, y) => order[x.role] - order[y.role] || y.stats.points - x.stats.points);
 }
 
+/**
+ * Pojedyncze wydarzenie: kierowcy każdego zespołu / auta — ze składu startowego wyścigu (a bez niego z przypisań)
+ * oraz wszyscy, którzy w nim jechali. Każdy kierowca jest w jednym zespole: zatwierdzony wynik jest ważniejszy niż skład.
+ * Map(team_id -> Set(driver_id)).
+ */
+export function eventCrews(b) {
+  const teamOf = new Map([...startingSeats(b, b.races[0]).values()].map((s) => [s.driver_id, s.team_id]));
+  for (const race of b.sessions.filter((r) => r.status === 'completed')) {
+    for (const r of b.results) if (r.race_id === race.id && r.team_id) teamOf.set(r.driver_id, r.team_id);
+  }
+  const crews = new Map(b.teams.map((t) => [t.id, new Set()]));
+  for (const [driverId, teamId] of teamOf) crews.get(teamId)?.add(driverId);
+  return crews;
+}
+
 const ROLE_BADGE = ROLE_LABEL;
 // liga LMU: kierowcy jeżdżą autami, a nie w zespołach
 const ROLE_BADGE_LMU = { former: 'Wcześniej', moved: 'Zmienił auto', sub: 'Jednorazowo' };
@@ -59,51 +74,88 @@ export function TeamsGrid({ b }) {
   const st = useMemo(() => computeStandings(b), [b]);
   const stats = useMemo(() => teamDriverStats(b), [b]);
   const u = seasonUnit(b.season);
-  if (!b.teams.length) return html`<${SeasonWip} />`;
+  if (!b.teams.length) return html`<${SeasonWip} season=${b.season} />`;
 
-  // w lidze LMU nie ma klasyfikacji zespołów — bez pozycji i punktów zespołu; pojedyncze wydarzenie — w ogóle bez punktów
-  const scored = seasonHasPoints(b.season);
-  const ranked = seasonStyle(b.season) === 'f1' && scored;
+  // pojedyncze wydarzenie: jednorazowe składy — sami kierowcy, bez statystyk i bez profilu zespołu
+  const crews = isSingleEvent(b.season) ? eventCrews(b) : null;
+  // w lidze LMU nie ma klasyfikacji zespołów — bez pozycji i punktów zespołu
+  const ranked = seasonStyle(b.season) === 'f1' && !crews;
   const posOf = (id) => {
-    const i = st.teams.findIndex((t) => t.team_id === id);
+    const i = crews ? -1 : st.teams.findIndex((t) => t.team_id === id);
     return i < 0 ? null : i + 1;
   };
   const sorted = [...b.teams].sort((x, y) => (posOf(x.id) ?? 99) - (posOf(y.id) ?? 99) || x.name.localeCompare(y.name));
+  const people = crews ? new Set([...crews.values()].flatMap((ids) => [...ids])).size : 0;
 
   return html`
-    <div class="page-head"><h2>${u.many} — ${b.season.name}</h2><span class="muted">${b.teams.length} ${u.gen}</span></div>
+    <div class="page-head"><h2>${crews ? `${u.many} i kierowcy` : `${u.many} — ${b.season.name}`}</h2>
+      <span class="muted">${plural(b.teams.length, u.one.toLowerCase(), u.many.toLowerCase(), u.gen)}${people ? ` · ${plural(people, 'kierowca', 'kierowców', 'kierowców')}` : ''}</span></div>
     <div class="tgrid">
       ${sorted.map((team) => {
         const s = st.teams.find((t) => t.team_id === team.id);
         const pos = posOf(team.id);
-        const href = seasonTeamHref(b.season, team.id);
-        return html`<article class="tcard" style=${{ '--team': team.color || '#888' }}>
-          <a class="tcard-head" href=${href}>
+        const href = seasonTeamHref(b.season, team.id); // null w pojedynczym wydarzeniu — karta bez linków
+        const link = href ? 'a' : 'div';
+        return html`<article key=${team.id} class=${`tcard ${href ? '' : 'tcard-static'}`} style=${{ '--team': team.color || '#888' }}>
+          <${link} class="tcard-head" href=${href}>
             <${TeamLogo} team=${team} size=${52} />
             <div class="tcard-title">
               <h3>${team.name}</h3>
               ${team.car_class && !ranked ? html`<span class="class-badge" style=${{ '--cls': carClass(team.car_class)?.color }}>${carClass(team.car_class)?.label}</span>` : null}
             </div>
             ${pos && ranked ? html`<span class="tcard-pos">P${pos}</span>` : null}
-          </a>
-          <a class="tcard-car" href=${href} tabindex="-1" aria-hidden="true"><${TeamCar} team=${team} /></a>
-          <div class=${`tcard-stats ${ranked ? '' : 'two'}`}>
-            ${ranked ? html`<div><b>${s?.points ?? 0}</b><span>pkt</span></div>` : null}
+          <//>
+          <${link} class="tcard-car" href=${href} tabindex=${href ? '-1' : null} aria-hidden="true"><${TeamCar} team=${team} /><//>
+          ${ranked ? html`<div class="tcard-stats">
+            <div><b>${s?.points ?? 0}</b><span>pkt</span></div>
             <div><b>${s?.wins ?? 0}</b><span>wygrane</span></div>
             <div><b>${s?.podiums ?? 0}</b><span>podia</span></div>
-          </div>
-          <ul class="tcard-drivers">
-            ${teamDrivers(b, team.id, stats).map((d) => html`<li class=${d.role === 'current' ? '' : 'li-other'}>
-              <${DriverLink} driver=${d.driver} />
-              ${d.role !== 'current' ? html`<span class="badge">${roleBadge(b, d.role)}</span>` : null}
-              ${scored ? html`<span class="pts">${d.stats.points}</span>` : null}
-            </li>`)}
-          </ul>
-          <a class="tcard-more" href=${href}>${u.profile} →</a>
+          </div>` : null}
+          ${crews ? html`<${Crew} title="Kierowcy" drivers=${[...crews.get(team.id)].map((id) => ({ driver: b.driverById.get(id) }))} />`
+            : html`<${SeasonCrew} b=${b} drivers=${teamDrivers(b, team.id, stats)} />
+              <div class="tcard-foot"><a class="tcard-more" href=${href}>${u.profile} →</a>${ranked ? null : html`<span class="tcard-small">${carRecord(s)}</span>`}</div>`}
         </article>`;
       })}
     </div>`;
 }
+
+// ---------- skład: kto ma teraz fotel / auto, a kto jeździł wcześniej albo na zastępstwo ----------
+
+/** Nagłówek obecnego składu; w dawnym, rozegranym do końca sezonie nikt już nie jest „aktualny”. */
+const crewTitle = (b) => (b.season.is_current || !b.sessions.length || b.sessions.some((r) => r.status !== 'completed')
+  ? 'Aktualni kierowcy' : `Skład na koniec ${b.season.series === 'inne' ? 'serii' : 'sezonu'}`);
+const crewEmpty = (b) => (seasonStyle(b.season) === 'lmu' ? 'Obecnie nikt nie jeździ tym autem.' : 'Skład do ustalenia.');
+
+/** Nazwa listy rozwijanej z pozostałymi kierowcami — według tego, kto w niej jest. */
+function pastLabel(b, past) {
+  if (seasonStyle(b.season) === 'lmu') return 'Jeździli wcześniej';
+  const subs = past.filter((d) => d.role === 'sub').length;
+  return subs === past.length ? 'Zastępstwa' : subs ? 'Zastępstwa i byli kierowcy' : 'Byli kierowcy';
+}
+
+/** Wyróżniona lista kierowców na karcie; punkty tylko tam, gdzie są liczone. */
+const Crew = ({ title, drivers, scored = false, empty = 'Brak kierowców.' }) => html`<div class="tcard-crew">
+  <div class="tcard-crew-head"><span>${title}</span>${scored && drivers.length ? html`<span>pkt</span>` : null}</div>
+  ${drivers.length ? html`<ul>${drivers.map((d) => html`<li><${DriverLink} driver=${d.driver} />${scored ? html`<span class="pts">${d.stats.points}</span>` : null}</li>`)}</ul>`
+    : html`<p class="muted small">${empty}</p>`}
+</div>`;
+
+/** Karta zespołu / auta w sezonie: obecny skład na wierzchu, a zastępstwa i byli kierowcy w liście rozwijanej. */
+function SeasonCrew({ b, drivers }) {
+  const past = drivers.filter((d) => d.role !== 'current');
+  return html`<${Crew} title=${crewTitle(b)} scored drivers=${drivers.filter((d) => d.role === 'current')} empty=${crewEmpty(b)} />
+    ${past.length ? html`<${Fold} cls="tcard-past" label=${pastLabel(b, past)} count=${past.length}>
+      <ul class="tcard-drivers">${past.map((d) => html`<li>
+        <span class="crew-who"><${DriverLink} driver=${d.driver} /><span class="badge">${roleBadge(b, d.role)}</span></span>
+        <span class="pts">${d.stats.points}</span>
+      </li>`)}</ul>
+    <//>` : null}`;
+}
+
+/** Drobny dopisek na karcie auta: „3 wygrane · 7 podiów” (zer nie pokazujemy). */
+const carRecord = (s) => [
+  s?.wins ? plural(s.wins, 'wygrana', 'wygrane', 'wygranych') : '', s?.podiums ? plural(s.podiums, 'podium', 'podia', 'podiów') : '',
+].filter(Boolean).join(' · ');
 
 // ---------- profil zespołu ----------
 
@@ -128,8 +180,10 @@ function TeamProfile({ team, b }) {
   const s = st.teams[idx];
   const drivers = teamDrivers(b, team.id, stats);
   const changes = (b.rosterChanges || []).filter((c) => c.team_id === team.id);
-  const scored = seasonHasPoints(b.season); // pojedyncze wydarzenie — bez punktów
-  const ranked = seasonStyle(b.season) === 'f1' && scored; // LMU: bez klasyfikacji zespołów
+  const ranked = seasonStyle(b.season) === 'f1'; // LMU: bez klasyfikacji zespołów
+  // na wierzchu tylko obecny skład; zastępstwa, byli kierowcy i zmiany w składzie — w liście rozwijanej
+  const shown = drivers.filter((d) => d.role === 'current');
+  const past = drivers.filter((d) => d.role !== 'current');
 
   // wyścig po wyścigu: kto jechał w barwach zespołu i ile punktów zdobył zespół
   const teamOf = teamPointsResolver(b);
@@ -139,8 +193,35 @@ function TeamProfile({ team, b }) {
     // punkty zespołu: tylko wyniki zaliczane temu zespołowi (zasada z ustawień sezonu)
     return { race, rows, points: all.filter((r) => teamOf(race, r) === team.id).reduce((sum, r) => sum + r.points, 0) };
   });
-  const poles = rounds.reduce((n, r) => n + r.rows.filter((x) => x.hasPole).length, 0);
-  const fls = rounds.reduce((n, r) => n + r.rows.filter((x) => x.hasFastestLap).length, 0);
+  const main = rounds.filter((r) => !isSprint(r.race)); // jak wygrane i podia — tylko z wyścigów głównych
+  const poles = main.reduce((n, r) => n + r.rows.filter((x) => x.hasPole).length, 0);
+  const fls = main.reduce((n, r) => n + r.rows.filter((x) => x.hasFastestLap).length, 0);
+
+  const cards = (list) => html`<div class="tdrivers" style=${{ '--team': team.color || '#888' }}>
+    ${list.map((d) => html`<div class=${`tdriver ${d.role === 'current' ? '' : 'tdriver-other'}`}>
+      ${d.driver?.number ? html`<div class="tdriver-num">${d.driver.number}</div>` : null}
+      <div class="tdriver-body">
+        <div class="crew-who"><${DriverLink} driver=${d.driver} />${d.role !== 'current' ? html`<span class="badge">${roleBadge(b, d.role)}</span>` : null}</div>
+        <div class="muted">${plural(d.stats.starts, 'start', 'starty', 'startów')} ${ranked ? 'dla zespołu' : 'tym autem'} · najlepiej ${d.stats.best ? `P${d.stats.best}` : '—'}${d.stats.wins ? ` · ${d.stats.wins} wygr.` : ''}${d.stats.podiums ? ` · ${plural(d.stats.podiums, 'podium', 'podia', 'podiów')}` : ''}</div>
+      </div>
+      <div class="tdriver-pts"><b>${d.stats.points}</b><span>pkt</span></div>
+    </div>`)}
+  </div>`;
+  const changesTitle = ranked ? 'Zmiany w składzie' : 'Zmiany przypisań';
+  const changeLog = changes.length ? html`
+    <h3>${changesTitle}</h3>
+    <ul class="roster-log">
+      ${changes.map((c) => {
+        const race = b.races.find((r) => r.round === c.from_round);
+        const t = race && b.trackById.get(race.track_id);
+        return html`<li>
+          <span class="roster-round">od R${c.from_round}${t ? html` · <${Flag} code=${t.country_code} size=${16} /> ${t.name}` : null}</span>
+          <span>${c.driver_in_id ? html`<b class="in">▲ ${b.driverById.get(c.driver_in_id)?.nick}</b>` : null}${c.driver_in_id && c.driver_out_id ? ' za ' : ''}${c.driver_out_id ? html`<b class="out">▼ ${b.driverById.get(c.driver_out_id)?.nick}</b>` : null}${!c.driver_out_id ? ' dołącza' : !c.driver_in_id ? ' odchodzi' : ''}</span>
+          ${c.note ? html`<span class="muted">${c.note}</span>` : null}
+        </li>`;
+      })}
+    </ul>
+    <p class="hint">Punkty zdobyte przed zmianą zostają na koncie ${ranked ? 'zespołu' : 'auta'}, a punkty indywidualne przy kierowcy.</p>` : null;
 
   return html`
     <a class="back" href=${seasonTeamListHref(b.season)}>← ${ranked ? 'Wszystkie zespoły' : 'Wszystkie samochody'}</a>
@@ -165,33 +246,12 @@ function TeamProfile({ team, b }) {
       ].map(([l, v]) => html`<div class="stat"><b>${v}</b><span>${l}</span></div>`)}
     </div>
 
-    <h3>Kierowcy</h3>
-    ${!drivers.length ? html`<${Empty}>Brak przypisanych kierowców.<//>` : html`<div class="tdrivers">
-      ${drivers.map((d) => html`<div class=${`tdriver ${d.role === 'current' ? '' : 'tdriver-other'}`}>
-        <div class="tdriver-num">${d.driver?.number ?? ''}</div>
-        <div class="tdriver-body">
-          <${DriverLink} driver=${d.driver} />
-          ${d.role !== 'current' ? html`<span class="badge">${roleBadge(b, d.role)}</span>` : null}
-          <div class="muted">${d.stats.starts} startów dla zespołu · najlepiej ${d.stats.best ? `P${d.stats.best}` : '—'}${d.stats.wins ? ` · ${d.stats.wins} wygr.` : ''}${d.stats.podiums ? ` · ${d.stats.podiums} podia` : ''}</div>
-        </div>
-        ${scored ? html`<div class="tdriver-pts"><b>${d.stats.points}</b><span>pkt</span></div>` : null}
-      </div>`)}
-    </div>`}
-
-    ${changes.length ? html`
-      <h3>${ranked ? 'Zmiany w składzie' : 'Zmiany przypisań'}</h3>
-      <ul class="roster-log">
-        ${changes.map((c) => {
-          const race = b.races.find((r) => r.round === c.from_round);
-          const t = race && b.trackById.get(race.track_id);
-          return html`<li>
-            <span class="roster-round">od R${c.from_round}${t ? html` · <${Flag} code=${t.country_code} size=${16} /> ${t.name}` : null}</span>
-            <span>${c.driver_in_id ? html`<b class="in">▲ ${b.driverById.get(c.driver_in_id)?.nick}</b>` : null}${c.driver_in_id && c.driver_out_id ? ' za ' : ''}${c.driver_out_id ? html`<b class="out">▼ ${b.driverById.get(c.driver_out_id)?.nick}</b>` : null}${!c.driver_out_id ? ' dołącza' : !c.driver_in_id ? ' odchodzi' : ''}</span>
-            ${c.note ? html`<span class="muted">${c.note}</span>` : null}
-          </li>`;
-        })}
-      </ul>
-      <p class="hint">Punkty zdobyte przed zmianą zostają na koncie zespołu, a punkty indywidualne przy kierowcy.</p>` : null}
+    <h3>${crewTitle(b)}</h3>
+    ${shown.length ? cards(shown) : html`<${Empty}>${crewEmpty(b)}<//>`}
+    ${past.length || changeLog ? html`<${Fold} cls="car-history" count=${past.length || changes.length}
+      label=${!past.length ? changesTitle : `${pastLabel(b, past)}${changeLog ? ` · ${changesTitle.toLowerCase()}` : ''}`}>
+      ${past.length ? cards(past) : null}${changeLog}
+    <//>` : null}
 
     <h3>Wyścig po wyścigu</h3>
     ${!rounds.length ? html`<${Empty}>Brak rozegranych wyścigów.<//>` : html`<div class="table-wrap"><table class="table">

@@ -332,6 +332,7 @@ alter table public.races add column if not exists duration_minutes int;   -- pus
 alter table public.races add column if not exists youtube_url text;
 alter table public.races add column if not exists twitch_url text;
 alter table public.races add column if not exists tiktok_url text;
+alter table public.posts add column if not exists video_url text;        -- film z YouTube zamiast zdjęcia
 -- wydarzenia „Inne” (to samo co supabase/migrations/2026-10-31_inne_wydarzenia.sql)
 alter table public.seasons add column if not exists event_format text not null default 'series';
 alter table public.seasons add column if not exists roster_mode text not null default 'teams';
@@ -344,6 +345,9 @@ alter table public.seasons add column if not exists license_rules jsonb not null
   check (jsonb_typeof(license_rules) = 'array');
 -- punkty w sprincie (weekend sprinterski); null = 8-7-6-5-4-3-2-1 jak w F1 (opis: migrations/2026-12-27_punkty_sprintu.sql)
 alter table public.seasons add column if not exists sprint_points int[];
+-- punkty za najszybsze okrążenie w sprincie (0 = bez punktu) i czy tylko w TOP 10 (opis: migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql)
+alter table public.seasons add column if not exists sprint_fl_point int not null default 0;
+alter table public.seasons add column if not exists sprint_fl_top10 boolean not null default true;
 -- ile minut przed startem jazdy wyścigi sezonu już „trwają” na stronie (opis: migrations/2026-11-15_czas_wydarzenia.sql)
 alter table public.seasons add column if not exists live_before_minutes int not null default 0
   check (live_before_minutes between 0 and 1440);

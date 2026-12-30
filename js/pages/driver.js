@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, seasonBase, seasonTeamHref, unit, useAsync, loadSeasonBundle, driverSeat, sessionLabel, Flag, TeamTag, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, formatDate, formatHours } from '../ui.js';
+import { html, seasonBase, seasonTeamHref, unit, plural, useAsync, loadSeasonBundle, driverSeat, sessionLabel, Flag, TeamTag, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, formatDate, formatHours } from '../ui.js';
 import { computeRaceByClass, computeStandings, CAR_CLASSES, carClass, seasonStyle, seasonHasPoints, isSprint } from '../scoring.js';
 import { classBundle } from './league.js';
 import { loadEndurance, ClassBadge as EndClassBadge } from './endurance.js';
@@ -168,8 +168,6 @@ function Profile({ bundles, end, driverId, initial }) {
   `;
 }
 
-const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
-
 function StatGrid({ s }) {
   const stats = [
     ['Starty', s.starts],
@@ -244,22 +242,23 @@ function LeagueView({ series, items, driverId }) {
 }
 
 function SeasonView({ x, lmu, u, w }) {
-  const scored = seasonHasPoints(x.b.season); // pojedyncze wydarzenie — bez kolumny punktów
+  const scored = seasonHasPoints(x.b.season); // pojedyncze wydarzenie — bez kolumn z rundą i punktami
   const { b, season, teams, places, s } = x;
   const base = seasonBase(season);
   const word = season.series === 'inne' ? (seasonStyle(season) === 'lmu' ? 'Auto' : 'Zespół') : w.car;
   const many = teams.length > 1;
+  const profile = (t) => seasonTeamHref(season, t.id); // null: pojedyncze wydarzenie nie ma profili zespołów
   return html`
     <div class="season-cars">
-      ${teams.map((t) => html`<a class="season-car" href=${seasonTeamHref(season, t.id)} style=${{ '--team': t.color || carClass(t.car_class)?.color || '#888' }}>
+      ${teams.map((t) => html`<${profile(t) ? 'a' : 'div'} class="season-car" href=${profile(t)} style=${{ '--team': t.color || carClass(t.car_class)?.color || '#888' }}>
         <div class="season-car-img"><${TeamCar} team=${t} /></div>
         <div class="season-car-body">
           <span class="field-label">${many ? word : `${word} ${w.in} ${season.name}`}</span>
           <b>${t.name}</b>
           ${lmu && t.car_class ? html`<${ClassBadge} id=${t.car_class} long />` : null}
-          <span class="muted small">${plural(x.items.filter((h) => h.row.team_id === t.id && !isSprint(h.race)).length, 'wyścig', 'wyścigi', 'wyścigów')} · ${u.profile} →</span>
+          <span class="muted small">${plural(x.items.filter((h) => h.row.team_id === t.id && !isSprint(h.race)).length, 'wyścig', 'wyścigi', 'wyścigów')}${profile(t) ? ` · ${u.profile} →` : ''}</span>
         </div>
-      </a>`)}
+      <//>`)}
       <div class="season-place-card">
         <span class="field-label">${season.event_format === 'single' ? 'Wynik' : 'Klasyfikacja'}</span>
         ${places.map((p) => html`<div><${Place} p=${p} lmu=${lmu} /></div>`)}
@@ -274,7 +273,7 @@ function SeasonView({ x, lmu, u, w }) {
     <h3>Wyścigi — ${season.name}</h3>
     <div class="table-wrap"><table class="table">
       <thead><tr>
-        <th class="c">R</th><th class="hide-sm">Data</th><th>Tor</th>${lmu ? html`<th class="c">Klasa</th>` : null}
+        ${scored ? html`<th class="c">R</th>` : null}<th class="hide-sm">Data</th><th>Tor</th>${lmu ? html`<th class="c">Klasa</th>` : null}
         ${many || !lmu ? html`<th class="hide-sm">${word}</th>` : null}
         <th class="c">Start</th><th class="c" title=${lmu ? 'Pozycja w klasie' : 'Pozycja na mecie'}>Meta</th>${scored ? html`<th class="r">Pkt</th>` : null}
       </tr></thead>
@@ -282,7 +281,7 @@ function SeasonView({ x, lmu, u, w }) {
         ${x.items.slice().reverse().map(({ race, row }) => {
           const t = b.trackById.get(race.track_id);
           return html`<tr>
-            <td class="c muted nowrap">${sessionLabel(race, true)}</td>
+            ${scored ? html`<td class="c muted nowrap">${sessionLabel(race, true)}</td>` : null}
             <td class="muted hide-sm nowrap">${formatDate(race.race_date, false)}</td>
             <td><a href=${`${base}/wyniki/${race.id}`}><${Flag} code=${t?.country_code} size=${18} /> ${t?.name ?? '?'}</a>${isSprint(race) ? html` <span class="badge badge-sprint">Sprint</span>` : null}</td>
             ${lmu ? html`<td class="c"><${ClassBadge} id=${row.carClass} /></td>` : null}

@@ -1,6 +1,6 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, ErrorBox, attempt, formatDate, ZoomImage } from '../ui.js';
+import { html, useAsync, Loader, ErrorBox, attempt, formatDate, ZoomImage, AutoVideo, youtubeId } from '../ui.js';
 import { useSession, userLabel } from '../session.js';
 import { ImageField, DateTimeInput, toLocalInput, fromLocalInput, SERIES } from './common.js';
 import { sortPosts, PostBody } from '../pages/announcements.js';
@@ -9,7 +9,7 @@ import { SignupsAdmin } from './signups.js';
 import { PollResults } from '../pages/poll.js';
 import { seasonStyle } from '../scoring.js';
 
-// Ogłoszenia na stronie głównej (moderator i wyżej): tytuł, zdjęcie, treść, przypięcie i opcjonalnie dodatek:
+// Ogłoszenia na stronie głównej (moderator i wyżej): tytuł, zdjęcie albo film, treść, przypięcie i opcjonalnie dodatek:
 // formularz zgłoszeń (własny albo link do zewnętrznego) do wybranego sezonu / wydarzenia albo głosowanie (ankieta).
 
 const EMPTY = { title: '', body: '', image_url: null, pinned: false };
@@ -82,7 +82,8 @@ function PostRow({ post, seasons, signups, onEdit, reload }) {
   const season = seasons.find((s) => s.id === post.form_season_id);
   const pending = signups.filter((x) => x.status === 'pending').length;
   return html`<div class="post-admin">
-    ${post.image_url ? html`<${ZoomImage} imgClass="post-admin-img" src=${post.image_url} alt=${post.title || ''} loading="eager" />` : null}
+    ${youtubeId(post.video_url) ? html`<${AutoVideo} key=${post.video_url} auto=${false} url=${post.video_url} title=${post.title} />`
+      : post.image_url ? html`<${ZoomImage} imgClass="post-admin-img" src=${post.image_url} alt=${post.title || ''} loading="eager" />` : null}
     <div class="post-admin-main">
       <div class="muted small">${post.pinned ? '📌 Przypięte · ' : ''}${formatDate(post.created_at)}${post.author ? ` · ${post.author}` : ''}</div>
       <b>${post.title}</b>
@@ -106,6 +107,7 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
   const s = useSession();
   const [f, setF] = useState({
     title: post.title, body: post.body || '', image_url: post.image_url || null, pinned: !!post.pinned,
+    media: post.video_url ? 'video' : 'image', video_url: post.video_url || '',
     form_kind: post.form_kind || '', form_url: post.form_url || '', form_fields: post.form_fields || [],
     form_season_id: post.form_season_id || '', form_until: toLocalInput(post.form_until || null),
     poll_multi: !!post.poll_multi,
@@ -126,8 +128,12 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
   }));
   const save = async (e) => {
     e.preventDefault();
-    const row = { title: f.title.trim(), body: f.body.trim(), image_url: f.image_url, pinned: f.pinned };
+    const video = f.media === 'video' ? youtubeId(f.video_url) : null;
+    const row = { title: f.title.trim(), body: f.body.trim(), image_url: video ? null : f.image_url, pinned: f.pinned };
     if (!row.title) return alert('Podaj tytuł ogłoszenia');
+    if (f.media === 'video' && !video) return alert(f.video_url.trim() ? VIDEO_HELP : 'Wklej link do filmu na YouTube albo wybierz „Zdjęcie”');
+    // kolumnę filmu wysyłamy tylko, gdy film jest (albo był) — reszta ogłoszeń działa też bez aktualizacji bazy
+    if (video || post.video_url) row.video_url = video ? `https://www.youtube.com/${/\/shorts\//.test(f.video_url) ? 'shorts/' : 'watch?v='}${video}` : null;
     // kolumny formularza wysyłamy tylko, gdy formularz jest (albo był) — ogłoszenia działają też bez aktualizacji bazy
     if (f.form_kind || post.form_kind) {
       if (f.form_kind) {
@@ -150,9 +156,15 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
       if (f.form_kind === 'poll' || post.form_kind === 'poll') row.poll_multi = f.form_kind === 'poll' && f.poll_multi;
     }
     setBusy(true);
-    const ok = await attempt(() => (isNew
-      ? db.insert('posts', { ...row, author: userLabel(s.user, s.account) || null })
-      : db.update('posts', post.id, row)), isNew ? 'Ogłoszenie opublikowane' : 'Zapisano ogłoszenie');
+    const ok = await attempt(async () => {
+      try {
+        await (isNew ? db.insert('posts', { ...row, author: userLabel(s.user, s.account) || null }) : db.update('posts', post.id, row));
+      } catch (err) {
+        if (!/video_url/.test(err.message)) throw err;
+        alert('Film w ogłoszeniu wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/2026-12-30_ogloszenia_film.sql (niczego nie usuwa), a potem zapisz jeszcze raz.');
+        throw new Error('Ogłoszenie nie zostało zapisane');
+      }
+    }, isNew ? 'Ogłoszenie opublikowane' : 'Zapisano ogłoszenie');
     setBusy(false);
     if (ok) onDone();
   };
@@ -167,8 +179,11 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
         <label class="check-inline"><input type="checkbox" checked=${f.pinned} onChange=${set('pinned')} /> 📌 Przypnij na początku</label>
       </div>
       <div>
-        <span class="field-label">Zdjęcie (opcjonalnie)</span>
-        <${ImageField} kind="post" value=${f.image_url} onChange=${(url) => setF((x) => ({ ...x, image_url: url }))} />
+        <span class="field-label">Zdjęcie albo film (opcjonalnie)</span>
+        <div class="seg post-media">${[['image', 'Zdjęcie'], ['video', '▶ Film z YouTube']].map(([id, label]) => html`<button type="button"
+          class=${`btn btn-sm ${f.media === id ? 'btn-accent' : ''}`} aria-pressed=${f.media === id} onClick=${() => setF((x) => ({ ...x, media: id }))}>${label}</button>`)}</div>
+        ${f.media === 'video' ? html`<${VideoField} value=${f.video_url} onChange=${(url) => setF((x) => ({ ...x, video_url: url }))} />`
+          : html`<${ImageField} kind="post" value=${f.image_url} onChange=${(url) => setF((x) => ({ ...x, image_url: url }))} />`}
       </div>
     </div>
 
@@ -205,6 +220,19 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
       <button type="button" class="btn" onClick=${onCancel}>Anuluj</button>
     </div>
   </form>`;
+}
+
+const VIDEO_HELP = 'To nie wygląda na link do filmu na YouTube. Wklej adres filmu, np. https://www.youtube.com/watch?v=…';
+
+/** Film zamiast zdjęcia: link do YouTube i podgląd taki, jak na stronie głównej. */
+function VideoField({ value, onChange }) {
+  const id = youtubeId(value);
+  return html`<div class="image-field">
+    <input value=${value} onInput=${(e) => onChange(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" aria-label="Link do filmu na YouTube" />
+    ${value.trim() && !id ? html`<small class="post-video-bad">${VIDEO_HELP}</small>`
+      : html`<small class="muted">Film rusza sam, gdy widać go na ekranie — bez dźwięku, bo z dźwiękiem przeglądarki by go zablokowały. Kliknięcie otwiera go w dużym oknie, już z dźwiękiem.</small>`}
+    ${id ? html`<${AutoVideo} key=${value} url=${value} title="Podgląd filmu" />` : null}
+  </div>`;
 }
 
 /** Głosowanie: odpowiedzi (min. 2), jedna albo kilka do wyboru, koniec głosowania. */

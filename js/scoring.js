@@ -6,11 +6,15 @@ import { lineupAt } from './lineup.js';
 
 export const DEFAULT_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
-// sprint (weekend sprinterski jak we współczesnej F1): punkty dla pierwszej ósemki, bez pole i najszybszego okrążenia
+// sprint (weekend sprinterski jak we współczesnej F1): punkty dla pierwszej ósemki, bez pole i bonusu za ukończenie
 export const SPRINT_POINTS = [8, 7, 6, 5, 4, 3, 2, 1];
 export const isSprint = (race) => race?.kind === 'sprint';
 /** Punkty w sprincie: ustawione w sezonie (seasons.sprint_points), a bez ustawienia jak w F1 (8-7-6-5-4-3-2-1). */
 export const sprintPoints = (season) => (season?.sprint_points?.length ? season.sprint_points : SPRINT_POINTS);
+/** Punkt za najszybsze okrążenie w sprincie (seasons.sprint_fl_point, sprint_fl_top10); bez ustawienia go nie ma, jak w F1. */
+export const sprintFl = (season) => ({ point: Number(season?.sprint_fl_point) || 0, top10: season?.sprint_fl_top10 ?? true });
+/** Punktacja sprintu w skrócie: „8-7-6-5-4-3-2-1”, a z punktem za najszybsze okrążenie „8-7-6-5-4-3-2-1 · NO +1”. */
+export const sprintPointsLabel = (season) => `${sprintPoints(season).join('-')}${sprintFl(season).point ? ` · NO +${sprintFl(season).point}` : ''}`;
 
 export const STATUSES = [
   { id: 'FIN', label: 'Ukończył' },
@@ -54,8 +58,11 @@ export function seasonClasses(season) {
   return [];
 }
 
-/** Czy sezon zbiera punkty: pojedyncze wydarzenie (Eventy) nie ma klasyfikacji, więc punktów ani nie ustawia, ani nie pokazuje. */
-export const seasonHasPoints = (season) => !(season?.series === 'inne' && season.event_format === 'single');
+/** Pojedyncze wydarzenie (Eventy): jeden wyścig, jednorazowe składy — bez klasyfikacji, punktów i profili zespołów. */
+export const isSingleEvent = (season) => season?.series === 'inne' && season.event_format === 'single';
+
+/** Czy sezon zbiera punkty: pojedyncze wydarzenie nie ma klasyfikacji, więc punktów ani nie ustawia, ani nie pokazuje. */
+export const seasonHasPoints = (season) => !isSingleEvent(season);
 
 /** Typ aut wydarzenia „Inne” w trybie zespołów (np. F2) — jedna klasa dla całego wydarzenia. */
 export const seasonCarType = (season) => (season?.series === 'inne' ? season.class_defs?.[0]?.id || null : null);
@@ -247,6 +254,7 @@ export function computeRace(race, season, results, penalties) {
 
   const sprint = isSprint(race);
   const P = sprint ? sprintPoints(season) : season?.points?.length ? season.points : DEFAULT_POINTS;
+  const fl = sprint ? sprintFl(season) : { point: Number(season?.fl_point) || 0, top10: season?.fl_top10 };
   const leaderTime = classified[0]?.adjTime ?? null;
   // czasy względne: znamy tylko straty do zwycięzcy (zwycięzca ma 0), nie całkowity czas wyścigu
   const relativeTimes = rows.some((r) => r.time_ms != null && Number(r.time_ms) === 0);
@@ -255,15 +263,15 @@ export function computeRace(race, season, results, penalties) {
   return [...classified, ...others].map((r, i) => {
     const finished = r.status === 'FIN';
     const finalPos = finished ? i + 1 : null;
-    // w sprincie nie ma punktów za pole i najszybsze okrążenie — nie oznaczamy ich
-    const hasFastestLap = !sprint && flHolder?.id === r.id;
+    // w sprincie nie ma punktów za pole, a najszybsze okrążenie oznaczamy tylko wtedy, gdy sezon daje za nie punkt
+    const hasFastestLap = (!sprint || fl.point > 0) && flHolder?.id === r.id;
     const hasPole = !sprint && Number(r.grid) === 1;
     let points = 0;
     if (counts) {
       if (finished) {
         points += P[finalPos - 1] || 0;
         if (!sprint) points += Number(season?.finish_bonus) || 0;
-        if (hasFastestLap && (!season?.fl_top10 || finalPos <= 10)) points += Number(season?.fl_point) || 0;
+        if (hasFastestLap && (!fl.top10 || finalPos <= 10)) points += fl.point;
       }
       if (hasPole && r.status !== 'DSQ') points += Number(season?.pole_point) || 0;
       points -= r.pointsPen;

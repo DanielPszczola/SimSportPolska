@@ -2,7 +2,7 @@ import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, useAsync, seasonUnit, sprintOf, sessionLabel, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
 import { WEATHER } from '../race-conditions.js';
-import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, sprintPoints, isSprint, licenseRules, warningLimit } from '../scoring.js';
+import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, sprintPoints, sprintFl, sprintPointsLabel, isSprint, licenseRules, warningLimit } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { F1_TEAMS_2026, LMU_CARS, LOGO_PRESETS, CAR_PRESETS } from '../team-assets.js';
 import { lineupAt } from '../lineup.js';
@@ -133,6 +133,8 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
     is_current: season.is_current ?? true,
     points: (season.points || DEFAULT_POINTS).join(', '),
     sprint_points: sprintPoints(season).join(', '),
+    sprint_fl_point: sprintFl(season).point,
+    sprint_fl_top10: sprintFl(season).top10,
     fl_point: season.fl_point ?? (series === 'lmu' ? 0 : 1),
     fl_top10: season.fl_top10 ?? true,
     pole_point: season.pole_point ?? 0,
@@ -150,7 +152,7 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
     const points = f.points.split(/[,;\s]+/).filter(Boolean).map(Number);
     if (scored && points.some(Number.isNaN)) return alert('Punktacja: podaj liczby oddzielone przecinkami, np. 25, 18, 15');
     const sprintPts = f.sprint_points.split(/[,;\s]+/).filter(Boolean).map(Number);
-    if (scored && hasSprints && (!sprintPts.length || sprintPts.some((x) => Number.isNaN(x) || x < 0))) return alert('Punkty w sprincie: podaj liczby oddzielone przecinkami, np. 8, 7, 6, 5, 4, 3, 2, 1');
+    if (scored && hasSprints && (!sprintPts.length || sprintPts.some((x) => Number.isNaN(x) || x < 0))) return alert('Punktacja sprintu: podaj liczby oddzielone przecinkami, np. 8, 7, 6, 5, 4, 3, 2, 1');
     if (series === 'lmu' && !f.classes.length) return alert('Wybierz co najmniej jedną klasę sezonu');
     // wydarzenie „Inne”: własne klasy (nazwa = identyfikator), w trybie zespołów najwyżej jeden typ aut
     const defs = (other && f.roster_mode === 'teams' ? f.class_defs.slice(0, 1) : f.class_defs)
@@ -171,8 +173,10 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
         points, team_points: f.team_points,
         fl_point: Number(f.fl_point) || 0, fl_top10: f.fl_top10, pole_point: Number(f.pole_point) || 0, finish_bonus: Number(f.finish_bonus) || 0,
       } : {}),
-      // punkty w sprincie — tylko gdy zmienione (sezony bez sprintów działają też bez aktualizacji bazy)
+      // punktacja sprintu — tylko gdy zmieniona (sezony bez sprintów działają też bez aktualizacji bazy)
       ...(scored && hasSprints && sprintPts.join(',') !== sprintPoints(season).join(',') ? { sprint_points: sprintPts } : {}),
+      ...(scored && hasSprints && sprintFl(f).point !== sprintFl(season).point ? { sprint_fl_point: sprintFl(f).point } : {}),
+      ...(scored && hasSprints && sprintFl(f).top10 !== sprintFl(season).top10 ? { sprint_fl_top10: sprintFl(f).top10 } : {}),
       // wyprzedzenie „trwa” — tylko gdy zmienione (bez aktualizacji bazy reszta ustawień zapisuje się jak dotąd)
       ...(f.live_before_minutes !== (Number(season.live_before_minutes) || 0) ? { live_before_minutes: f.live_before_minutes } : {}),
       // limit ostrzeżeń i regulamin punktów karnych — też tylko gdy zmienione
@@ -186,7 +190,14 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
     };
     const saved = await attempt(async () => {
       if (other && !isNew) await saveClassChanges(season.id, (season.class_defs || []).map((c) => c.id), defs);
-      const s = isNew ? await db.insert('seasons', row) : await db.update('seasons', season.id, row);
+      let s;
+      try {
+        s = await (isNew ? db.insert('seasons', row) : db.update('seasons', season.id, row));
+      } catch (err) {
+        if (!/sprint_fl_/.test(err.message)) throw err;
+        alert('Punkt za najszybsze okrążenie w sprincie wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql (niczego nie usuwa), a potem zapisz jeszcze raz.');
+        throw new Error('Ustawienia nie zostały zapisane');
+      }
       if (other) registerClasses(row.class_defs);
       if (row.is_current) {
         const others = await db.list('seasons', { eq: { series, is_current: true } });
@@ -205,7 +216,8 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
     <h3>${isNew ? (other ? 'Nowe wydarzenie lub seria' : `Nowy sezon — ${series === 'f1' ? 'Formuła 1' : 'Le Mans Ultimate'}`) : (other ? 'Ustawienia wydarzenia' : 'Ustawienia sezonu')}</h3>
     <${FormSection} title="Podstawowe">
       <label class="field span2"><span>Nazwa</span><input required value=${f.name} onInput=${set('name')} placeholder=${other ? 'np. Puchar F2 2027, Charytatywne 2h Spa' : 'np. Sezon 3 — 2027'} /></label>
-      ${other ? html`<label class="field full"><span>Krótki opis (opcjonalnie)</span><textarea rows="2" value=${f.description} onInput=${set('description')} placeholder="np. 4 rundy, start w listopadzie — wyświetlany na liście wydarzeń"></textarea></label>` : html`<div class="field checks span2"><label><input type="checkbox" checked=${f.is_current} onChange=${set('is_current')} /> Bieżący sezon (domyślny na stronie)</label></div>`}
+      ${other ? html`<label class="field full"><span>Krótki opis (opcjonalnie)</span><textarea rows="2" value=${f.description} onInput=${set('description')} placeholder="np. Jednorazowy wyścig w bolidach F1, zapisy na Discordzie"></textarea>
+          <small class="muted">Datę, godzinę i tor strona pokazuje sama z kalendarza — nie trzeba ich tu wpisywać.</small></label>` : html`<div class="field checks span2"><label><input type="checkbox" checked=${f.is_current} onChange=${set('is_current')} /> Bieżący sezon (domyślny na stronie)</label></div>`}
     <//>
 
     ${other ? html`<${FormSection} title="Format, składy i klasy">
@@ -245,13 +257,17 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
         <label class="field"><span>Pkt za pole position</span><input type="number" min="0" value=${f.pole_point} onInput=${set('pole_point')} /></label>
         <label class="field"><span>Bonus za ukończenie wyścigu</span><input type="number" min="0" value=${f.finish_bonus} onInput=${set('finish_bonus')} /></label>
         <div class="field checks span2"><label><input type="checkbox" checked=${f.fl_top10} onChange=${set('fl_top10')} /> NO punktowane tylko w TOP 10</label></div>
-        ${hasSprints ? html`<label class="field span2"><span>Punkty w sprincie (od 1. miejsca)</span><input value=${f.sprint_points} onInput=${set('sprint_points')} />
-          <small class="muted">Weekend sprinterski. W sprincie nie ma punktów za pole position, najszybsze okrążenie ani bonusu za ukończenie. Domyślnie ${SPRINT_POINTS.join(', ')} (jak w F1).</small></label>` : null}
         ${series === 'f1' || (other && f.roster_mode === 'teams') ? html`<div class="field full"><span>Punkty ${other ? 'zespołów' : 'konstruktorów'}</span>
         ${TEAM_POINTS_MODES.map((m) => html`<label class="radio-line"><input type="radio" name="team_points" checked=${f.team_points === m.id} onChange=${() => setF({ ...f, team_points: m.id })} />
           <span><b>${m.label}</b> — ${m.desc}</span></label>`)}
       </div>` : null}
       <//>
+      ${hasSprints ? html`<${FormSection} title="Punktacja sprintu">
+        <label class="field span2"><span>Punkty za pozycje (od 1. miejsca)</span><input value=${f.sprint_points} onInput=${set('sprint_points')} /></label>
+        <label class="field"><span>Pkt za najszybsze okrążenie</span><input type="number" min="0" value=${f.sprint_fl_point} onInput=${set('sprint_fl_point')} /></label>
+        <div class="field checks span2"><label><input type="checkbox" checked=${f.sprint_fl_top10} onChange=${set('sprint_fl_top10')} /> NO punktowane tylko w TOP 10</label></div>
+        <small class="muted full">W sprincie nie ma punktów za pole position ani bonusu za ukończenie. Domyślnie ${SPRINT_POINTS.join(', ')} (jak w F1).</small>
+      <//>` : null}
       <${FormSection} title="Ostrzeżenia i punkty karne">
         <label class="field full"><span>Limit ostrzeżeń</span><input class="w-num" type="number" min="0" max="99" step="1" value=${f.warning_limit} onInput=${set('warning_limit')} />
           <small class="muted">Po tylu ostrzeżeniach moderator wybiera karę. 0 = sezon nie liczy ostrzeżeń.</small></label>
@@ -388,7 +404,7 @@ function CalendarEditor({ b, reload }) {
           <label class="field"><span>Pora dnia w grze (godzina startu)</span><${TimeInput} allowEmpty value=${add.game_time} onChange=${(v) => setAdd({ ...add, game_time: v })} /></label>
           <p class="hint span2">Pogoda i pora dnia to ustawienia wyścigu w grze — nie mają związku z datą i godziną zawodów.</p>
           <label class="check-inline span2"><input type="checkbox" checked=${add.sprint} onChange=${(e) => setAdd({ ...add, sprint: e.target.checked })} />
-            Weekend sprinterski — oprócz wyścigu głównego jest sprint (punkty ${sprintPoints(season).join('-')}, do zmiany w Ustawieniach)</label>
+            Weekend sprinterski — oprócz wyścigu głównego jest sprint (punkty ${sprintPointsLabel(season)}, do zmiany w Ustawieniach)</label>
           ${add.sprint ? html`<label class="field"><span>Data i godzina sprintu</span><${DateTimeInput} value=${add.sprint_date} onChange=${(v) => setAdd({ ...add, sprint_date: v })} /></label>` : null}` : null}
       </div>
       <div class="form-actions">
@@ -404,7 +420,7 @@ function CalendarEditor({ b, reload }) {
           const sprint = sprintOf(b, r);
           return html`${sprint ? html`<tr key=${sprint.id} class="sprint-row">
           <td class="c"><span class="badge badge-sprint">Sprint</span></td>
-          <td class="muted small">tor jak w wyścigu głównym · punkty ${sprintPoints(season).join('-')}</td>
+          <td class="muted small">tor jak w wyścigu głównym · punkty ${sprintPointsLabel(season)}</td>
           <td><${DateTimeInput} value=${toLocalInput(sprint.race_date)} onChange=${(v) => patch(sprint, { race_date: fromLocalInput(v) })} title=${formatDate(sprint.race_date)} /></td>
           <td class="c"><input class="w-num" type="number" min="1" value=${sprint.laps ?? ''} onChange=${(e) => patch(sprint, { laps: e.target.value ? Number(e.target.value) : null })} /></td>
           ${weatherCells(sprint)}

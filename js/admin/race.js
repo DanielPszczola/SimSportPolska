@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { html, useAsync, seasonUnit, sessionLabel, Flag, TeamTag, PosBadge, attempt, formatDate, raceTimeState, DEFAULT_RACE_MINUTES, formatMinutes, STREAMS, liveBeforeOf, liveWindowText } from '../ui.js';
 import {
   computeRaceByClass, computeStandings, parseTime, formatDuration, penaltyLabel, carClass,
-  STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, sprintPoints, licenseLabel, warningsLabel, warningLimit, disciplineTable, nextRaceBans, NEXT_RACE_BAN,
+  STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, sprintFl, sprintPointsLabel, licenseLabel, warningsLabel, warningLimit, disciplineTable, nextRaceBans, NEXT_RACE_BAN,
 } from '../scoring.js';
 import { lineupAt, teamSeats, startingSeats } from '../lineup.js';
 import { StepBar, NextStep, DurationInput } from './common.js';
@@ -53,7 +53,7 @@ export function RacePanel({ b, race, step, nav, reload }) {
     ${!done && timing === 'over' ? html`<p class="hint warn">Czas wyścigu minął — na stronie nie jest już „trwający”. Wpisz wyniki i zatwierdź je, żeby stały się oficjalne.</p>` : null}
     ${unapprovedBefore.length ? html`<p class="hint warn">Uwaga: niezatwierdzone wcześniejsze wyścigi: ${unapprovedBefore.map((r) => sessionLabel(r, true)).join(', ')}. Skład na ten wyścig może się jeszcze zmienić.</p>` : null}
     ${sprint && !seasonHasPoints(b.season) ? html`<p class="hint">Sprint: osobny wynik przed wyścigiem głównym. Kierowcy jadą w tym samym składzie.</p>` : null}
-    ${sprint && seasonHasPoints(b.season) ? html`<p class="hint">Sprint: punkty ${sprintPoints(b.season).join('-')} (ustawienia sezonu)${seasonClasses(b.season).length > 1 ? ' w każdej klasie' : ''}, bez punktów za pole i najszybsze okrążenie. Kierowcy jadą w składzie z rundy ${race.round}.</p>` : null}
+    ${sprint && seasonHasPoints(b.season) ? html`<p class="hint">Sprint: punkty ${sprintPointsLabel(b.season)} (ustawienia sezonu)${seasonClasses(b.season).length > 1 ? ' w każdej klasie' : ''}, bez punktów za pole${sprintFl(b.season).point ? '' : ' i najszybsze okrążenie'}. Kierowcy jadą w składzie z rundy ${race.round}.</p>` : null}
     <${StepBar} steps=${steps} value=${current} onChange=${go} />
     <div class="panel-body">
       ${current === 'przed' ? html`<${PreRace} key=${race.id} b=${b} race=${race} reload=${reload} />` : null}

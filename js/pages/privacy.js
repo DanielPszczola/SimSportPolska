@@ -4,7 +4,7 @@ import { LEAGUE_NAME, DISCORD_INVITE } from '../config.js';
 // Polityka prywatności (RODO): co strona zbiera, po co, komu przekazuje i jak usunąć swoje dane.
 // Przy zmianie zasad przetwarzania (nowe dane, nowy dostawca) zaktualizuj tekst i datę.
 
-const UPDATED = '4 listopada 2026';
+const UPDATED = '30 grudnia 2026';
 
 /** Krótka informacja przy logowaniu przez Discord. */
 export function PrivacyNote({ text = 'Logując się przez Discord, przekazujesz nam podstawowe dane konta Discord.' }) {
@@ -64,8 +64,8 @@ export function PrivacyPage() {
       <li><b>Supabase</b> — baza danych i logowanie (serwery w Unii Europejskiej);</li>
       <li><b>Vercel</b> — hosting strony;</li>
       <li><b>Discord</b> — logowanie; awatary wyświetlają się z serwerów Discorda;</li>
-      <li><b>YouTube (Google)</b> — transmisje: odtwarzacz w kafelku trwającego wydarzenia na stronie głównej i filmy z przejazdu toru
-        (te ładują się dopiero po kliknięciu) łączą się z YouTube, który otrzymuje adres IP i może zapisywać dane w przeglądarce
+      <li><b>YouTube (Google)</b> — transmisje i filmy: odtwarzacz w kafelku trwającego wydarzenia i filmy w ogłoszeniach na stronie głównej
+        (uruchamiają się same) oraz filmy z przejazdu toru (te ładują się dopiero po kliknięciu) łączą się z YouTube, który otrzymuje adres IP i może zapisywać dane w przeglądarce
         według zasad Google. Przyciski do Twitcha, TikToka i Discorda to zwykłe linki.</li>
     </ul>
     <p>Część tych firm ma siedzibę w USA. Dane trafiają tam na podstawie programu EU-US Data Privacy Framework

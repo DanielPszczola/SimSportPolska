@@ -1,10 +1,11 @@
 import { useState, useMemo, useRef, useEffect } from '../../vendor/preact-htm.js';
 import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
-  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
+  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
 } from '../ui.js';
-import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSprint, sprintPoints, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
+import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSingleEvent, isSprint, sprintPoints, sprintFl, sprintPointsLabel, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
+import { SingleEvent } from './event.js';
 import { bundleLineup, teamSeats } from '../lineup.js';
 import { EnduranceSection } from './endurance.js';
 import { SectionHead, LmuTopNav } from './section.js';
@@ -14,10 +15,10 @@ import { SeasonChart } from './chart.js';
 import { RaceReplay } from './replay.js';
 
 
-// F1: Zespoły, LMU: Samochody; pojedyncze wydarzenie („Inne”): bez klasyfikacji, kalendarz = strona wydarzenia
+// F1: Zespoły, LMU: Samochody; pojedyncze wydarzenie („Inne”): bez klasyfikacji, zamiast kalendarza strona wydarzenia
 function subnavFor(season) {
   const u = seasonUnit(season);
-  if (season?.event_format === 'single') return [['kalendarz', 'Wydarzenie'], ['wyniki', 'Wyniki'], [u.listPath, u.many]];
+  if (isSingleEvent(season)) return [['kalendarz', 'Wydarzenie'], ['wyniki', 'Wyniki'], [u.listPath, u.many]];
   return [['klasyfikacja', 'Klasyfikacja'], ['wyniki', 'Wyniki'], ['kalendarz', 'Kalendarz'], [u.listPath, u.many]];
 }
 const isTeamList = (sub) => sub === 'zespoly' || sub === 'samochody';
@@ -58,7 +59,10 @@ export function LeagueSection({ series, parts, top, fixedSeason }) {
   const season = seasons.data && (seasons.data.find((s) => s.id === seasonId) || pickSeason(seasons.data, series));
   const base = season ? seasonBase(season) : seriesBase(series);
   const bundle = useAsync(() => (season ? loadSeasonBundle(season.id) : Promise.resolve(null)), [season?.id]);
-  const [sub = fixedSeason?.event_format === 'single' ? 'kalendarz' : 'klasyfikacja', arg, view] = parts;
+  const single = isSingleEvent(fixedSeason);
+  const [page = single ? 'kalendarz' : 'klasyfikacja', arg, view] = parts;
+  // pojedyncze wydarzenie nie ma klasyfikacji ani profili zespołów — takie adresy otwierają stronę wydarzenia albo listę składów
+  const sub = !single ? page : page === 'klasyfikacja' ? 'kalendarz' : isTeamPage(page) ? seasonUnit(fixedSeason).listPath : page;
   const [pickedClass, setPickedClass] = useState(null);
   // stary adres profilu (#/f1/kierowca/:id) -> wspólny profil
   if (sub === 'kierowca' && arg) location.replace(`#/kierowca/${arg}`);
@@ -77,12 +81,13 @@ export function LeagueSection({ series, parts, top, fixedSeason }) {
   else if (!season) body = html`<${SeasonWip} />`;
   else if (sub === 'klasyfikacja') body = html`<${Standings} b=${b} />`;
   else if (sub === 'wyniki') body = html`<${ResultsPage} b=${b} raceId=${arg} view=${view} />`;
-  else if (sub === 'kalendarz') body = html`<${Calendar} b=${b} focusId=${arg} />`;
+  else if (sub === 'kalendarz') body = single ? html`<${SingleEvent} b=${b} />` : html`<${Calendar} b=${b} focusId=${arg} />`;
   else if (isTeamList(sub)) body = html`<${TeamsGrid} b=${b} />`;
   else if (isTeamPage(sub)) body = html`<${TeamPage} teamId=${arg} />`;
   else body = html`<${Empty}>Nie ma takiej podstrony.<//>`;
 
-  const showClassBar = season && classes.length > 1 && !isTeamPage(sub);
+  const eventHome = single && sub === 'kalendarz'; // strona pojedynczego wydarzenia: wszystkie informacje w jednym miejscu
+  const showClassBar = season && classes.length > 1 && !isTeamPage(sub) && !eventHome;
   return html`<div class=${`section-${series}`}>
     <${SectionHead} series=${series} top=${top} title=${fixedSeason?.name}
       right=${!fixedSeason && seasons.data?.length ? html`<label class="season-select">
@@ -97,7 +102,7 @@ export function LeagueSection({ series, parts, top, fixedSeason }) {
       <span class="muted">Klasa:</span>
       ${classes.map((c) => html`<button class=${`class-pill ${c === cls ? 'active' : ''}`} style=${{ '--cls': carClass(c)?.color }} onClick=${() => setPickedClass(c)}>${carClass(c)?.label ?? c}</button>`)}
     </div></div>` : null}
-    ${b ? html`<${NextRaceStrip} b=${b} />` : null}
+    ${b && !eventHome ? html`<${NextRaceStrip} b=${b} onCalendar=${sub === 'kalendarz'} />` : null}
     <div class="wrap page">${body}</div>
   </div>`;
 }
@@ -118,7 +123,7 @@ export function nextRace(b) {
   return b.races.find((r) => ['upcoming', 'unscheduled'].includes(raceTimeState(r)));
 }
 
-function NextRaceStrip({ b }) {
+function NextRaceStrip({ b, onCalendar }) {
   // wyścig w trakcie (wg czasu trwania): pasek „Trwa teraz” z przyciskiem do transmisji
   const live = b.sessions.find((r) => raceTimeState(r) === 'live');
   if (live) {
@@ -126,7 +131,7 @@ function NextRaceStrip({ b }) {
     return html`<div class="next-strip next-live">
       <div class="wrap next-strip-inner">
         <div>
-          <div class="eyebrow"><${LiveBadge} /> ${sessionLabel(live)}</div>
+          <div class="eyebrow"><${LiveBadge} /> ${raceLabel(b.season, live)}</div>
           <div class="next-name"><${Flag} code=${track?.country_code} /> ${track?.name ?? 'Tor'}</div>
         </div>
         <div class="live-actions"><${StreamLinks} links=${live} main /><${DotdButton} b=${b} race=${live} /></div>
@@ -134,8 +139,8 @@ function NextRaceStrip({ b }) {
     </div>`;
   }
   const main = nextRace(b);
-  // pojedyncze wydarzenie: odliczanie jest w kafelku wydarzenia
-  if (!main || b.season.event_format === 'single') return null;
+  // Eventy: termin i odliczanie są już na stronie wydarzenia (pojedyncze) albo w kafelku kalendarza (seria) — nie powtarzamy ich
+  if (!main || isSingleEvent(b.season) || (onCalendar && b.season.series === 'inne')) return null;
   // weekend sprinterski: najpierw sprint, potem wyścig główny
   const sprint = sprintOf(b, main);
   const race = sprint && sprint.status !== 'completed' ? sprint : main;
@@ -159,7 +164,7 @@ function Standings({ b }) {
   const st = useMemo(() => computeStandings(b), [b]);
   const license = useMemo(() => licenseInView(b), [b]);
   if (!st.races.length) {
-    if (!seasonReady(b)) return html`<${SeasonWip} />`;
+    if (!seasonReady(b)) return html`<${SeasonWip} season=${b.season} />`;
     return html`<${Empty}>Klasyfikacja pojawi się po pierwszym rozegranym wyścigu.<//><${LicenseRules} season=${b.season} />`;
   }
   return html`
@@ -343,7 +348,7 @@ function Matrix({ b, st }) {
       <span><i class="mx-p1"></i>1.</span><span><i class="mx-p2"></i>2.</span><span><i class="mx-p3"></i>3.</span>
       <span><i class="mx-pts"></i>Punkty</span><span><i class="mx-nopts"></i>Bez punktów</span><span><i class="mx-out"></i>DNF / DSQ</span>
       <span><sup class="fl-dot">●</sup> Najszybsze okrążenie</span>
-      ${st.races.some(isSprint) ? html`<span><b>S</b> Sprint (punkty ${sprintPoints(b.season).join('-')})</span>` : null}
+      ${st.races.some(isSprint) ? html`<span><b>S</b> Sprint (punkty ${sprintPointsLabel(b.season)})</span>` : null}
     </div>`;
 }
 
@@ -352,13 +357,13 @@ function Matrix({ b, st }) {
 function ResultsPage({ b, raceId, view }) {
   const done = b.sessions.filter((r) => r.status === 'completed');
   const race = (raceId && b.sessions.find((r) => r.id === raceId)) || done[done.length - 1];
-  if (!race && !b.races.length) return html`<${SeasonWip} />`;
+  if (!race && !b.races.length) return html`<${SeasonWip} season=${b.season} />`;
   if (!race) return html`<${Empty}>Żaden wyścig nie został jeszcze rozegrany.<//>`;
   const base = baseOf(b);
   const main = b.races.find((r) => r.round === race.round);
   const sprint = sprintOf(b, main);
   // pojedyncze wydarzenie: jeden wyścig — bez paska rund
-  const single = b.season.event_format === 'single';
+  const single = isSingleEvent(b.season);
   return html`
     ${single ? null : html`<div class="round-strip">
       ${b.races.map((r) => {
@@ -389,14 +394,14 @@ export function RaceResult({ b, race, compact = false, view = null }) {
   const resultHref = `${baseOf(b)}/wyniki/${race.id}`;
   return html`<section class="race">
     ${compact ? null : html`<div class="race-head">
-      <div class="race-round">${b.season.event_format === 'single' ? (isSprint(race) ? 'Sprint' : 'Wyścig') : sessionLabel(race)}${b.carClass ? html` · <span class="class-badge" style=${{ '--cls': carClass(b.carClass)?.color }}>${carClass(b.carClass)?.label}</span>` : ''}</div>
+      <div class="race-round">${raceLabel(b.season, race)}${b.carClass ? html` · <span class="class-badge" style=${{ '--cls': carClass(b.carClass)?.color }}>${carClass(b.carClass)?.label}</span>` : ''}</div>
       <h2><${Flag} code=${track?.country_code} size=${28} /> ${track?.name ?? 'Tor'}</h2>
       <div class="race-meta">
         <span>📅 ${formatDate(race.race_date)}</span>
         ${track?.length_km ? html`<span>📏 ${track.length_km} km</span>` : null}
         ${race.laps ? html`<span>🔁 ${race.laps} okr.</span>` : null}
         ${race.counts === false ? html`<span class="badge badge-warn">Nie liczy się do klasyfikacji</span>` : null}
-        ${isSprint(race) ? html`<span class="badge badge-sprint" title=${`Punkty dla pierwszych ${sprintPoints(b.season).length} miejsc`}>Sprint · punkty ${sprintPoints(b.season).join('-')}</span>` : null}
+        ${isSprint(race) && scored ? html`<span class="badge badge-sprint" title=${`Punkty dla pierwszych ${sprintPoints(b.season).length} miejsc${sprintFl(b.season).point ? ` i za najszybsze okrążenie${sprintFl(b.season).top10 ? ' (w TOP 10)' : ''}` : ''}`}>Sprint · punkty ${sprintPointsLabel(b.season)}</span>` : null}
       </div>
       ${b.season.series !== 'f1' ? html`<${RaceConditions} race=${race} />` : null}
       <${DotdResult} b=${b} result=${dotd?.get(race.id)} />
@@ -549,14 +554,11 @@ function Calendar({ b, focusId }) {
     jump.scrollTo({ left: jump.scrollLeft + (c.left - j.left) - (j.width - c.width) / 2, behavior: 'smooth' });
   }, [active]);
 
-  if (!b.races.length) return html`<${SeasonWip} />`;
-  // pojedyncze wydarzenie (zakładka „Inne”): jeden kafelek bez nawigacji po rundach
-  const single = b.season.event_format === 'single';
+  if (!b.races.length) return html`<${SeasonWip} season=${b.season} />`;
 
   return html`
-    ${single ? html`<div class="page-head"><h2>Wydarzenie</h2></div>
-      ${b.season.description ? html`<p class="muted">${b.season.description}</p>` : null}` : html`<div class="page-head">
-      <h2>Kalendarz — ${b.races.length} rund</h2>
+    <div class="page-head">
+      <h2>Kalendarz — ${plural(b.races.length, 'runda', 'rundy', 'rund')}</h2>
       <div class="cal-nav">
         <button class="btn btn-sm" onClick=${() => goTo(Math.max(0, active - 1))} disabled=${active === 0} aria-label="Poprzednia runda">←</button>
         <span class="muted">Runda ${b.races[active]?.round} / ${b.races.length}</span>
@@ -570,7 +572,7 @@ function Calendar({ b, focusId }) {
           <${Flag} code=${t?.country_code} size=${18} /><span>R${r.round}</span>
         </button>`;
       })}
-    </div>`}
+    </div>
 
     <div class="cal-strip" ref=${stripRef} onScroll=${onScroll}>
       ${b.races.map((r, i) => {
@@ -588,7 +590,7 @@ function Calendar({ b, focusId }) {
         return html`<article class=${`cal-tile ${done ? 'done' : ''} ${isNext ? 'next' : ''} ${i === active ? 'active' : ''}`}>
           <div class="cal-info">
             <div class="cal-tile-round">
-              ${single ? null : html`<span class="cal-tile-num">R${r.round}</span>`}
+              <span class="cal-tile-num">R${r.round}</span>
               <span class="muted">${r.race_date ? formatDate(r.race_date) : 'Data do ustalenia'}</span>
             </div>
             <h3><${Flag} code=${t?.country_code} size=${28} /> ${t?.name ?? '—'}</h3>

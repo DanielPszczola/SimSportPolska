@@ -281,13 +281,14 @@ albo „skopiuj zespoły i składy z sezonu…”, a potem zmieniasz nazwy i gra
 
 Każdy wynik pamięta zespół, w barwach którego został zdobyty. Dzięki temu po zmianie składu:
 
-- **punkty zespołu się nie zmieniają**, bo liczą się z wyników, a nie z aktualnego składu;
+- **punkty zespołu** liczą się według zasady wybranej w ustawieniach sezonu (np. suma punktów kierowców z obecnego składu);
 - **punkty indywidualne idą za kierowcą**;
 - w klasyfikacji kierowca przesunięty do rezerwy ma oznaczenie **„Rezerwa”** i listę zespołów, dla których punktował.
 
 Skład zapisany jest **na każdą rundę**: skład startowy plus zmiany obowiązujące od kolejnych rund.
 Zmianę robisz w kafelku *Składy* przed wybraną rundą i obowiązuje ona od tej rundy. Cofnięcie zmiany przywraca poprzedni skład. Wpis trafia do rejestru zmian i jest widoczny na stronie zespołu. Strona odróżnia wtedy
-„byłego kierowcę” od jednorazowego „zastępstwa”. Jednorazowe zastępstwo nie wymaga zmiany składu: w formularzu wyników
+„byłego kierowcę” od jednorazowego „zastępstwa”. Na karcie i w profilu zespołu wyróżniony jest obecny skład, a zastępstwa,
+byli kierowcy i rejestr zmian są w liście rozwijanej. Jednorazowe zastępstwo nie wymaga zmiany składu: w formularzu wyników
 wybierasz rezerwowego i zespół, za który jechał.
 
 ## Tory
@@ -319,7 +320,8 @@ W lidze LMU **zamiast zespołów są samochody**, bo liczy się marka i model au
 - *Start sezonu → Przypisanie aut*: każdemu kierowcy przypisujesz auto. **Jednym modelem może jechać dowolnie wielu kierowców**;
 - *kafelek Składy*: zmiana auta kierowcy od wybranej rundy. Wcześniejsze wyniki zostają przy aucie,
   którym zostały zdobyte;
-- na stronie zakładka **Samochody** (auta z kierowcami), a w tabelach kolumna „Samochód”.
+- na stronie zakładka **Samochody**: na karcie auta wyróżnieni są aktualni kierowcy (z punktami zdobytymi tym autem),
+  a kto jeździł nim wcześniej, widać po rozwinięciu listy *Jeździli wcześniej*. W tabelach jest kolumna „Samochód”.
 
 W bazie samochody LMU są zapisane w tej samej tabeli co zespoły F1 (`teams`), więc wyniki i historia działają tak samo.
 
@@ -346,21 +348,24 @@ Strona *Le Mans Ultimate* ma dwie główne zakładki:
 ### Weekendy sprinterskie (liga LMU)
 
 Runda może mieć oprócz wyścigu głównego **sprint**, jak we współczesnej F1. Punkty za sprint ustawia się w sezonie
-(domyślnie **8-7-6-5-4-3-2-1** dla pierwszej ósemki), w każdej klasie osobno, bez punktów za pole, najszybsze okrążenie
-i bonusu za ukończenie. Punkty ze sprintu wliczają
-się do klasyfikacji, a wygrane, podia, pole, starty i remisy liczą się z wyścigów głównych.
+(domyślnie **8-7-6-5-4-3-2-1** dla pierwszej ósemki), w każdej klasie osobno, bez punktów za pole i bonusu za ukończenie.
+Można włączyć punkt za najszybsze okrążenie w sprincie. Punkty ze sprintu wliczają się do klasyfikacji, a wygrane, podia,
+pole, najszybsze okrążenia, starty i remisy liczą się z wyścigów głównych.
 
 - **Włączenie:** *Zarządzanie → LMU Liga → Start sezonu → Kalendarz* — przy dodawaniu rundy zaznacz *Weekend sprinterski*
   albo w tabeli kalendarza zaznacz kolumnę *Sprint*. Pod rundą pojawi się wiersz sprintu (data, okrążenia, pogoda, pora dnia).
   Tor i „do klasyfikacji” są wspólne dla sprintu i wyścigu głównego.
-- **Punktacja sprintu:** *Start sezonu → Ustawienia → Punktacja → Punkty w sprincie* (pole widać, gdy sezon ma sprint w kalendarzu).
+- **Punktacja sprintu:** *Start sezonu → Ustawienia → Punktacja sprintu* (sekcję widać, gdy sezon ma sprint w kalendarzu):
+  punkty za pozycje oraz punkt za najszybsze okrążenie (0 = bez punktu) z własnym haczykiem „NO punktowane tylko w TOP 10”.
   Zmiana przelicza też już zatwierdzone sprinty sezonu.
 - **Wyniki:** sprint ma na osi sezonu osobny kafelek przed wyścigiem głównym (wyniki → kary → zatwierdzenie).
   Zmiany w składach (kafelek *Składy* przed sprintem) obowiązują od całej rundy — sprintu i wyścigu głównego.
 - **Strona:** wyniki rundy mają przełącznik *Sprint / Wyścig główny*, kalendarz pokazuje „Weekend sprinterski”,
   a tabela *Runda po rundzie* ma osobną kolumnę sprintu (R3 S).
 - **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-30_sprint.sql` (dodaje tylko kolumnę `races.kind`),
-  a dla własnej punktacji sprintu `supabase/migrations/2026-12-27_punkty_sprintu.sql` (kolumna `seasons.sprint_points`).
+  dla własnej punktacji sprintu `supabase/migrations/2026-12-27_punkty_sprintu.sql` (kolumna `seasons.sprint_points`),
+  a dla punktu za najszybsze okrążenie `supabase/migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql`
+  (kolumny `seasons.sprint_fl_point` i `seasons.sprint_fl_top10`).
 
 ## Transmisje i „Trwa teraz”
 
@@ -450,8 +455,16 @@ Wydarzenie działa jak sezon ligi (kalendarz, zespoły/auta, składy, wyniki, ka
   klasy używanej przez auta lub wyniki nie da się usunąć.
 - **Zarządzanie → Eventy → Serie i wydarzenia:** *+ Nowe wydarzenie / seria*, potem te same kroki co przy sezonie ligi.
 - **Pojedyncze wydarzenie** nie ma klasyfikacji, więc nie zbiera punktów: w ustawieniach nie ma pól punktacji (nic się nie zapisuje),
-  a wyniki, kary, strona zespołu i profil kierowcy pokazują pozycje i czasy bez punktów.
-- **Strona:** lista wydarzeń w *Eventy → Serie i wydarzenia*; trwające wydarzenia są w *Nadchodzących wydarzeniach* na stronie głównej,
+  a wyniki, kary i profil kierowcy pokazują pozycje i czasy bez punktów. Jego strona pokazuje termin z odliczaniem, tor (kraj, długość,
+  okrążenia, **nitka i film z przejazdu** — takie, jakie ma tor w *Zarządzanie → Tory*), warunki w grze i transmisję, a po zatwierdzeniu
+  wyników zwycięzcę. Typ aut jest w rogu. Zakładka *Zespoły* / *Samochody* pokazuje samych kierowców — ze składu
+  startowego, a po zatwierdzeniu z wyników — bez statystyk i bez profili zespołów.
+- **Lista** (*Eventy → Serie i wydarzenia*): nadchodzące i trwające wydarzenia mają duże karty (termin, tor, odliczanie, w serii rozpiska
+  rund). Zakończone zostają na wierzchu przez 14 dni od ostatniego wyścigu (`RECENT_DAYS` w `js/pages/other.js`), a potem trafiają
+  do zwiniętej listy *Zakończone wydarzenia*.
+- **Krótki opis:** datę, godzinę i tor strona bierze z kalendarza, więc nie trzeba ich tu wpisywać. Opis, w którym jest tylko termin startu,
+  nie jest wyświetlany (żeby się nie powtarzał).
+- **Pozostałe strony:** trwające wydarzenia są w *Nadchodzących wydarzeniach* na stronie głównej,
   a trwające serie mają kartę z klasyfikacją w *Bieżących sezonach*. Profil kierowcy ma zakładkę *Eventy*.
 - **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-31_inne_wydarzenia.sql` (dodaje kolumny wydarzenia
   w `seasons`, dopuszcza serię `inne` i własne klasy przy autach i wynikach — niczego nie usuwa).
@@ -470,9 +483,20 @@ Wydarzenie działa jak sezon ligi (kalendarz, zespoły/auta, składy, wyniki, ka
 
 ## Ogłoszenia
 
-Blok **Ogłoszenia** na górze strony głównej: posty z tytułem, zdjęciem (opcjonalnie) i treścią. Dodają je moderatorzy
+Blok **Ogłoszenia** na górze strony głównej: posty z tytułem, zdjęciem albo filmem (opcjonalnie) i treścią. Dodają je moderatorzy
 i administratorzy w *Zarządzanie → Ogłoszenia*. Przypięte są na początku, potem od najnowszych; widać 3, resztę po kliknięciu
-*Pokaż wszystkie*. Adresy `https://…` w treści stają się linkami. Bez ogłoszeń blok się nie wyświetla.
+*Pokaż jeszcze … ogłoszeń*. Adresy `https://…` w treści stają się linkami. Bez ogłoszeń blok się nie wyświetla.
+
+**Film zamiast zdjęcia:** w formularzu ogłoszenia wybierz *Film z YouTube* i wklej link do filmu (zwykłego, Shorts albo transmisji).
+Film jest odtwarzany z YouTube, więc nie zajmuje miejsca ani transferu w Supabase i na Vercelu.
+
+- Rusza sam, gdy widać go na ekranie, a po przewinięciu strony dalej się zatrzymuje. Naraz gra tylko jeden.
+- W ogłoszeniu gra **bez dźwięku** — z dźwiękiem przeglądarki blokują automatyczne odtwarzanie.
+- **Kliknięcie otwiera film w dużym oknie z dźwiękiem**, od tego samego miejsca. Zamyka się jak zdjęcie: ✕, kliknięcie obok
+  albo Esc. Potem gra dalej w ogłoszeniu bez dźwięku, a zatrzymany w dużym oknie czeka na kliknięcie.
+- U osób, które w systemie wyłączyły animacje albo włączyły oszczędzanie danych, film czeka na kliknięcie.
+- **Baza:** jednorazowo uruchom `supabase/migrations/2026-12-30_ogloszenia_film.sql` (dodaje kolumnę `posts.video_url`).
+  Bez tego ogłoszenia ze zdjęciem działają jak dotąd.
 
 **Baza (Eventy i Ogłoszenia):** jednorazowo uruchom `supabase/migrations/2026-10-30_inne_lobby_ogloszenia.sql`
 (dodaje tylko tabele `lobbies` i `posts`). Bez tego strona działa normalnie, tylko bez transmisji i ogłoszeń.

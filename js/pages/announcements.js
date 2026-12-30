@@ -1,10 +1,10 @@
 import { useState, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, cached, formatDate, ZoomImage } from '../ui.js';
+import { html, cached, formatDate, ZoomImage, AutoVideo, youtubeId } from '../ui.js';
 import { SignupBox, postOnHome } from './signup.js';
 import { PollBox } from './poll.js';
 
-// Ogłoszenia na stronie głównej: posty moderatorów i administratorów (tytuł, zdjęcie, treść).
+// Ogłoszenia na stronie głównej: posty moderatorów i administratorów (tytuł, zdjęcie albo film, treść).
 // Przypięte na początku, potem od najnowszych. Bez ogłoszeń blok się nie wyświetla.
 // Ogłoszenie z formularzem zgłoszeń jest na stronie głównej do końca zapisów (signup.js).
 
@@ -51,7 +51,8 @@ function PostCard({ post }) {
   const [open, setOpen] = useState(false);
   const long = (post.body || '').length > 280;
   return html`<article class=${`post-card ${post.pinned ? 'pinned' : ''}`}>
-    ${post.image_url ? html`<div class="post-img"><${ZoomImage} src=${post.image_url} alt=${post.title || ''} /></div>` : null}
+    ${youtubeId(post.video_url) ? html`<${AutoVideo} url=${post.video_url} title=${post.title} />`
+      : post.image_url ? html`<div class="post-img"><${ZoomImage} src=${post.image_url} alt=${post.title || ''} /></div>` : null}
     <div class="post-main">
       <div class="post-meta muted">${post.pinned ? html`<span class="badge badge-next">📌 Przypięte</span>` : null}
         ${formatDate(post.created_at, false)}${post.author ? ` · ${post.author}` : ''}</div>

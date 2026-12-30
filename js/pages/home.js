@@ -1,6 +1,6 @@
 import { useState, useMemo } from '../../vendor/preact-htm.js';
 import {
-  html, useAsync, loadCurrentBundle, loadSeasonBundle, seasonBase, Loader, SeasonWip, seasonReady, sessionLabel, seriesBase, Flag, TeamTag, DriverLink, PosBadge, Countdown, formatDate, shortDate,
+  html, useAsync, loadCurrentBundle, loadSeasonBundle, seasonBase, Loader, SeasonWip, seasonReady, sessionLabel, raceLabel, seriesBase, Flag, TeamTag, DriverLink, PosBadge, Countdown, formatDate, shortDate,
   enduranceTimeState, raceTimeState, formatHours, streamsFromUrl, watchUrl, youtubeId, StreamLinks, LiveBadge,
 } from '../ui.js';
 import { computeStandings, carClass, seasonClasses, seasonStyle } from '../scoring.js';
@@ -94,7 +94,7 @@ function leagueItems(b, type, live) {
         key: r.id, type, date: r.race_date, href: `${seasonBase(b.season)}/kalendarz/${(b.races.find((x) => x.round === r.round) || r).id}`,
         // wydarzenie „Inne”: nazwa wydarzenia w tytule (pojedyncze — bez numeru rundy, chyba że to sprint)
         title: other
-          ? `${b.season.name}${b.season.event_format === 'single' && r.kind !== 'sprint' ? '' : ` — ${sessionLabel(r)}`}`
+          ? `${b.season.name}${b.season.event_format === 'single' && r.kind !== 'sprint' ? '' : ` — ${raceLabel(b.season, r)}`}`
           : `${sessionLabel(r)} — ${t?.name ?? 'tor'}`,
         flag: t?.country_code,
         sub: other ? (t?.name ?? 'Tor do ustalenia') : b.season.name,
