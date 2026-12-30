@@ -5,7 +5,7 @@ import { html, useAsync, Loader, ErrorBox, attempt } from '../ui.js';
 // Konta głównego („admin”) i własnej rangi nie da się zmienić — nikt nie odetnie wszystkich od panelu.
 
 export const ROLES = [
-  { id: 'admin', label: 'Admin', desc: 'pełny dostęp: zarządzanie ligą, rangi użytkowników, konta Discord' },
+  { id: 'admin', label: 'Admin', desc: 'pełny dostęp: zarządzanie ligą, rangi użytkowników, konta Discord, ustawienia strony' },
   { id: 'moderator', label: 'Moderator', desc: 'zarządzanie ligą: sezony, wyniki i czasy, kary, składy, kierowcy, tory, Endurance' },
   { id: 'user', label: 'Użytkownik', desc: 'bez dostępu do panelu' },
 ];

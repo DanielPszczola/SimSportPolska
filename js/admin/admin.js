@@ -9,9 +9,10 @@ import { EnduranceAdmin } from './endurance.js';
 import { LobbyAdmin } from './lobby.js';
 import { PostsAdmin } from './posts.js';
 import { UsersAdmin, roleLabel } from './users.js';
+import { SettingsAdmin } from './settings.js';
 import { rolePerms } from '../session.js';
 
-// [id, nazwa, znaczek, dla kogo]: staff = admin i moderator (zarządzanie ligą), admin = tylko admin (rangi)
+// [id, nazwa, znaczek, dla kogo]: staff = admin i moderator (zarządzanie ligą), admin = tylko admin (rangi, ustawienia strony)
 const SECTIONS = [
   ['f1', 'Formuła 1', 'F1', 'staff'],
   ['lmu', 'LMU Liga', 'LMU', 'staff'],
@@ -20,6 +21,7 @@ const SECTIONS = [
   ['ogloszenia', 'Ogłoszenia', '📣', 'staff'],
   ['baza', 'Baza danych', '🗂', 'staff'],
   ['uzytkownicy', 'Użytkownicy', '👥', 'admin'],
+  ['ustawienia', 'Ustawienia strony', '⚙️', 'admin'],
 ];
 
 export function AdminPage({ parts }) {
@@ -62,6 +64,7 @@ export function AdminPage({ parts }) {
     <div class="wrap page">
       ${section === 'baza' ? html`<${DatabaseAdmin} tab=${parts[1]} isAdmin=${isAdmin} />`
         : section === 'uzytkownicy' ? html`<${UsersAdmin} me=${user.id} />`
+        : section === 'ustawienia' ? html`<${SettingsAdmin} />`
         : section === 'endurance' ? html`<${EnduranceAdmin} tab=${parts[1]} />`
         : section === 'inne' ? html`<${OtherAdmin} parts=${parts} />`
         : section === 'ogloszenia' ? html`<${PostsAdmin} parts=${parts} />`

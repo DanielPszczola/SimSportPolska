@@ -71,6 +71,7 @@ function makeBundle(raw) {
     results: raw.results || [],
     penalties: sortBy(raw.penalties || [], 'created_at'),
     rosterChanges: sortBy(raw.roster_changes || [], 'from_round'),
+    settings: raw.settings || {}, // przełączniki całej strony — patrz siteOn
     teamById: byId(teams), driverById: byId(drivers), trackById: byId(tracks),
   };
 }
@@ -122,6 +123,9 @@ export function loadCurrentBundle(series) {
     return season ? loadSeasonBundle(season.id) : null;
   });
 }
+
+/** Przełącznik z Zarządzanie → Ustawienia strony (nieustawiony = włączony). Przychodzi razem z sezonem, więc bez osobnego zapytania. */
+export const siteOn = (bundle, id) => bundle?.settings[id] !== false;
 
 export function listSeasons(series) {
   return cached(`seasons:${series}`, () => db.list('seasons', { eq: { series }, order: ['created_at', false] }));
@@ -254,9 +258,40 @@ export function TeamLogo({ team, size = 48 }) {
   return html`<span class="team-logo" style=${{ width: `${size}px`, height: `${size}px`, padding: `${pad}px` }}><img src=${team.logo_url} alt="" loading="lazy" /></span>`;
 }
 
+// Schowek ze zdjęciami aut (Cache Storage tej przeglądarki). Gdy zdjęcie auta wyświetli się gdziekolwiek na stronie, jego kopia trafia
+// do schowka, a pasek strony głównej puszcza tylko auta, które w nim są. Dzięki temu animacja niczego nie pobiera.
+const CAR_BOX = 'ssp-auta';
+const keptCars = new Set(); // odłożone w czasie tej wizyty
+/** onLoad zdjęcia auta: odłóż kopię (zdjęcie właśnie się wczytało, więc bierzemy je z pamięci podręcznej przeglądarki). */
+export async function keepCar(e) {
+  const url = e.currentTarget.src;
+  if (url.startsWith('data:') || keptCars.has(url)) return;
+  keptCars.add(url);
+  try {
+    const box = await caches.open(CAR_BOX);
+    const res = await fetch(url, { cache: 'force-cache' });
+    if (res.ok) await box.put(url, res);
+  } catch { /* przeglądarka nie daje schowka (np. tryb prywatny) — pasek będzie bez aut */ }
+}
+/**
+ * Adresy zdjęć aut z podanych zespołów, które są w schowku. Kopie pozostałych aut zostają (nowy sezon często dostaje te same zdjęcia,
+ * a zespoły bywają dodane do niego później); trzymamy 60 ostatnio obejrzanych.
+ */
+export async function localCars(teams) {
+  try {
+    const box = await caches.open(CAR_BOX);
+    const have = (await box.keys()).map((r) => r.url); // od najdawniej odłożonych
+    await Promise.all(have.splice(0, have.length - 60).map((url) => box.delete(url)));
+    const wanted = new Set(teams.filter((t) => t.car_url).map((t) => new URL(t.car_url, location.href).href));
+    return have.filter((url) => wanted.has(url));
+  } catch { return []; }
+}
+/** Zdjęcie auta ze schowka (plik). */
+export const localCar = async (url) => (await (await caches.open(CAR_BOX)).match(url)).blob();
+
 /** Grafika bolidu; bez grafiki rysuje pas w barwach zespołu. */
 export function TeamCar({ team, cls = '' }) {
-  if (team?.car_url) return html`<img class=${`team-car ${cls}`} src=${team.car_url} alt=${`Bolid ${team.name}`} loading="lazy" />`;
+  if (team?.car_url) return html`<img class=${`team-car ${cls}`} src=${team.car_url} alt=${`Bolid ${team.name}`} loading="lazy" onLoad=${keepCar} />`;
   return html`<div class=${`team-car placeholder ${cls}`} style=${{ '--team': team?.color || '#888' }}><span>Brak zdjęcia auta</span></div>`;
 }
 

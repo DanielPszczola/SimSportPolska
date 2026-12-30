@@ -1016,6 +1016,14 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .role-badge.role-owner { background: rgba(198, 244, 50, .15); border-color: var(--accent); color: var(--accent); }
 .role-badge.role-admin { background: rgba(232, 0, 45, .15); border-color: rgba(232, 0, 45, .6); color: #ff6b86; }
 .role-badge.role-moderator { background: rgba(59, 130, 246, .15); border-color: rgba(59, 130, 246, .6); color: #8ab4ff; }
+/* Zarządzanie → Ustawienia strony: lista przełączników */
+.site-switch { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.site-switch small { display: block; }
+.site-switch input { appearance: none; flex: none; width: 46px; height: 26px; margin: 0; padding: 3px; border-radius: 999px; cursor: pointer; transition: background .15s; }
+.site-switch input::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.site-switch input:checked { background: var(--accent); border-color: var(--accent); }
+.site-switch input:checked::before { background: var(--accent-ink); transform: translateX(20px); }
+.site-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .roles-legend { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; font-size: .9rem; }
 .role-select.role-admin { border-color: rgba(232, 0, 45, .6); }
 .role-select.role-moderator { border-color: rgba(59, 130, 246, .6); }
@@ -1219,17 +1227,23 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .end-status-value { font-weight: 900; font-size: 1.05rem; margin-top: 2px; }
 .end-status .hint { margin: 6px 0 0; }
 
-/* hero strony głównej: nazwa ligi zamiast drugiego logo (logo jest już w nagłówku) */
+/* hero strony głównej: nazwa ligi literami z logo (WORDMARK w home.js); 1em to wysokość liter */
 .hero-title {
-  margin: 0; font-size: clamp(2.2rem, 7vw, 4.6rem); font-weight: 900; font-style: italic; text-transform: uppercase;
-  letter-spacing: .04em; line-height: 1; text-shadow: 0 6px 30px rgba(0, 0, 0, .45);
+  margin: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: .4em .06em;
+  min-height: clamp(2.2rem, 7vw, 4.6rem); font-size: 5.2vw; /* telefon: dwa wiersze */
 }
-.hero-compact .hero-tag { margin: 14px 0 0; color: var(--accent); }
+.hero-title svg { height: 1em; fill: currentColor; }
+@media (min-width: 640px) { .hero-title { font-size: 3vw; } }
+.hero-compact .hero-tag { margin: 14px 0 0; color: var(--accent); text-shadow: 0 0 3px rgba(12, 6, 30, .9), 0 1px 8px rgba(12, 6, 30, .9); }
 .hero-join { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 20px; font-weight: 700; color: #e9e4f7; text-shadow: 0 2px 10px rgba(0, 0, 0, .7); }
+/* przejeżdżające auta: nad tłem, pod napisami i linkami */
+.hero-cars { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.hero-cars canvas { position: absolute; left: 0; bottom: 0; }
 /* szeroki ekran: zaproszenie po prawej, nazwa ligi dalej na środku — baner nie rośnie w pionie */
 @media (min-width: 1000px) {
   .hero-compact .hero-inner { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; }
   .hero-compact .hero-main { grid-column: 2; }
+  .hero-title { font-size: min(2.5rem, 2vw); } /* zaproszenie po prawej nie wchodzi na zielone pasy */
   .hero-compact .hero-join { grid-column: 3; justify-self: center; flex-direction: column; align-items: center; gap: 8px; margin-top: 0; }
 }
 .btn-discord {

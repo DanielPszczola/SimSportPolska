@@ -181,7 +181,7 @@ let bundleRpcMissing = false;
 
 /** Po każdym udanym zapisie powiadamiamy stronę, żeby wyczyściła pamięć podręczną danych. */
 function withWriteEvents(adapter) {
-  for (const m of ['insert', 'update', 'remove', 'removeWhere', 'rpc']) {
+  for (const m of ['insert', 'update', 'upsert', 'remove', 'removeWhere', 'rpc']) {
     const fn = adapter[m].bind(adapter);
     adapter[m] = async (...args) => {
       const r = await fn(...args);

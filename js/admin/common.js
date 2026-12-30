@@ -101,7 +101,7 @@ export function NextStep({ label, onClick }) {
  */
 const IMAGE_TEXT = {
   logo: ['Brak logo', 'PNG z przezroczystym tłem, najlepiej kwadrat'],
-  car: ['Brak zdjęcia auta', 'Auto z boku, najlepiej PNG z przezroczystym tłem'],
+  car: ['Brak zdjęcia auta', 'Auto z boku, przodem w prawo, najlepiej PNG z przezroczystym tłem'],
   track: ['Brak nitki toru', 'Schemat toru, najlepiej PNG z przezroczystym tłem'],
   post: ['Brak zdjęcia', 'Zdjęcie do ogłoszenia (opcjonalnie), najlepiej poziome'],
 };

@@ -131,7 +131,7 @@ Kopia strony z **własną, lokalną bazą Supabase** (w Dockerze) — do testowa
   | typ | konto | co widać |
   |---|---|---|
   | `owner` | admin / admin | konto główne — pełny panel, rangi |
-  | `admin` | test-admin / test | panel z zakładką Użytkownicy |
+  | `admin` | test-admin / test | panel z zakładkami Użytkownicy i Ustawienia strony |
   | `moderator` | test-mod / test | panel bez rang i kont Discord |
   | `user` | test-discord / test | zwykły użytkownik „z Discorda” (Moje konto, profil kierowcy) |
   | `guest` | — | wylogowany gość |
@@ -205,7 +205,7 @@ w *Zarządzanie → Użytkownicy*.
 | Ranga | Dostęp |
 |---|---|
 | **Konto główne** (login `admin`, e-mail `admin@ssp.example.com`) | zawsze admin; jego rangi nie da się zmienić |
-| **Admin** | pełny dostęp: zarządzanie ligą + rangi użytkowników (*Zarządzanie → Użytkownicy*) + konta Discord |
+| **Admin** | pełny dostęp: zarządzanie ligą + rangi użytkowników (*Zarządzanie → Użytkownicy*) + konta Discord + ustawienia strony |
 | **Moderator** | zarządzanie ligą: sezony, kalendarz, zespoły, składy, wyniki i czasy, kary, kierowcy, tory, Endurance, grafiki |
 | **Użytkownik** | domyślnie każde nowe konto (np. z Discorda) — bez dostępu do panelu |
 
@@ -218,7 +218,7 @@ Aktualizacja bazy: `supabase/migrations/2026-10-30_rangi.sql` (dotychczasowi adm
 
 ## Zarządzanie (`#/admin`)
 
-Zarządzanie ma zakładki: **Formuła 1**, **LMU Liga**, **LMU Endurance**, **Eventy**, **Ogłoszenia**, **Baza danych** i (dla admina) **Użytkownicy**. W bazie są tory i kierowcy,
+Zarządzanie ma zakładki: **Formuła 1**, **LMU Liga**, **LMU Endurance**, **Eventy**, **Ogłoszenia**, **Baza danych** oraz (tylko dla admina) **Użytkownicy** i **Ustawienia strony**. W bazie są tory i kierowcy,
 czyli dane wspólne dla wszystkich sezonów.
 
 W serii wybierasz sezon (albo tworzysz nowy) i widzisz **oś sezonu z kafelkami**:
@@ -276,6 +276,17 @@ Ta kara rozlicza ostrzeżenia: licznik spada, a historia zostaje. Cofnięcie kar
 
 Stany kafelków: *Zaplanowany*, *Następny*, *Do zatwierdzenia* (są wyniki, ale nie są opublikowane), *Zatwierdzony*.
 Kary i składy można poprawiać także po zatwierdzeniu.
+
+### Ustawienia strony (tylko admin)
+
+Zakładka **Ustawienia strony** ma przełączniki działające dla wszystkich odwiedzających (na razie jeden: auta w pasku na stronie głównej).
+Zmiana zapisuje się od razu. Kto ma stronę otwartą, zobaczy ją po odświeżeniu, a bez tego przy kolejnym wejściu na stronę główną (najpóźniej po 5 minutach).
+Przełączniki przychodzą razem z danymi sezonu, więc strona nie wysyła po nie dodatkowych zapytań.
+
+Nowy przełącznik to pozycja na liście w `js/admin/settings.js` i warunek `siteOn(sezon, 'nazwa')` w miejscu, którego dotyczy.
+Baza zostaje bez zmian: brak wpisu oznacza „włączone”.
+
+**Baza:** jednorazowo uruchom `supabase/migrations/2026-12-30_ustawienia_strony.sql` (dodaje tabelę `site_settings`, niczego nie usuwa).
 
 ## Zespoły w sezonie
 
@@ -367,6 +378,14 @@ Strona *Le Mans Ultimate* ma dwie główne zakładki:
 - po lewej **Nadchodzące wydarzenia** ze wszystkich serii (F1, liga LMU, Endurance), posortowane po dacie.
   Kliknięcie otwiera kalendarz na danym wyścigu, a event Endurance od razu się rozwija;
 - po prawej **wyniki bieżących sezonów**: F1 (kierowcy i konstruktorzy) oraz liga LMU (kierowcy w każdej klasie).
+
+Nazwa ligi w pasku jest ułożona z liter z pełnego logo (`Img/43990b7c-7813-4f4c-b42d-1c398880e75b.png`), a nie z czcionki.
+Ich kształty są w `WORDMARK` w `js/pages/home.js`, więc inny napis wymaga narysowania brakujących liter.
+
+Po dolnej krawędzi paska z nazwą ligi przejeżdżają auta z bieżących sezonów F1 i LMU: w losowej kolejności, losowo co 5–30 sekund, najwyżej 10 na jedno wejście. Jadą tylko auta, których zdjęcia dana osoba
+już widziała (np. w Zespołach, Samochodach albo w profilu kierowcy), bo ich kopie są w jej przeglądarce i animacja niczego nie pobiera.
+Kto nie widział jeszcze żadnego auta, ma pasek bez animacji. Zdjęcie powinno mieć przezroczyste tło, a auto stać przodem w prawo.
+Admin może wyłączyć auta w *Zarządzanie → Ustawienia strony*.
 
 ### Weekendy sprinterskie (liga LMU)
 

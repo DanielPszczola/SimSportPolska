@@ -82,6 +82,7 @@ export function createLocalDb() {
         results: tbl('results').filter((r) => raceIds.has(r.race_id)),
         penalties: tbl('penalties').filter((p) => raceIds.has(p.race_id)),
         roster_changes: tbl('roster_changes').filter((c) => c.season_id === season.id),
+        settings: Object.fromEntries(tbl('site_settings').map((x) => [x.id, x.enabled])),
       });
     },
     // tryb demo: obrazek zapisywany jako data URL w localStorage (limit przeglądarki ok. 5 MB łącznie)
@@ -97,8 +98,14 @@ export function createLocalDb() {
     async rpc() {
       throw new Error('Ta funkcja wymaga podłączenia Supabase (nie działa w trybie demo)');
     },
-    async upsert() {
-      throw new Error('Ta funkcja wymaga podłączenia Supabase (nie działa w trybie demo)');
+    async upsert(table, rows, onConflict) {
+      const keys = onConflict.split(',');
+      for (const r of [rows].flat()) {
+        const old = tbl(table).find((x) => keys.every((k) => x[k] === r[k]));
+        if (old) Object.assign(old, r);
+        else tbl(table).push({ ...r });
+      }
+      save();
     },
     files: null,
     reset() {

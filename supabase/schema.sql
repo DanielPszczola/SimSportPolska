@@ -461,6 +461,19 @@ create policy "images staff write" on storage.objects
   using (bucket_id = 'images' and public.is_staff())
   with check (bucket_id = 'images' and public.is_staff());
 
+-- ---------- ustawienia strony: przełączniki (opis: supabase/migrations/2026-12-30_ustawienia_strony.sql) ----------
+create table if not exists public.site_settings (
+  id text primary key,        -- nazwa przełącznika, np. hero_cars (lista: js/admin/settings.js)
+  enabled boolean not null    -- brak wiersza = włączone
+);
+alter table public.site_settings enable row level security;
+drop policy if exists "public read" on public.site_settings;
+create policy "public read" on public.site_settings for select using (true);
+drop policy if exists "admin write" on public.site_settings;
+create policy "admin write" on public.site_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+grant select on public.site_settings to anon, authenticated;
+grant insert, update, delete on public.site_settings to authenticated;
+
 -- ---------- szybkie pobieranie: cały sezon jednym zapytaniem ----------
 -- Strona zamiast ~9 zapytań w trzech falach wywołuje jedną funkcję. Działa z uprawnieniami
 -- odwiedzającego (security invoker), więc obowiązują te same reguły RLS co przy zwykłych zapytaniach.
@@ -478,6 +491,7 @@ as $$
     )) as id
   )
   select json_build_object(
+    'settings',       coalesce((select json_object_agg(x.id, x.enabled) from public.site_settings x), '{}'::json),
     'seasons',        coalesce((select json_agg(x) from public.seasons x, s where x.id = s.id), '[]'::json),
     'teams',          coalesce((select json_agg(x order by x.name) from public.teams x, s where x.season_id = s.id), '[]'::json),
     'entries',        coalesce((select json_agg(x) from public.entries x, s where x.season_id = s.id), '[]'::json),

@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from '../../vendor/preact-htm.js';
 import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
-  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
+  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId, keepCar,
 } from '../ui.js';
 import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSingleEvent, isSprint, sprintPointsLabel, sprintPointsTitle, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
@@ -237,7 +237,7 @@ function Podium({ items }) {
   return html`<div class="podium">
     ${items.map((it, i) => html`<div class=${`podium-card p${i + 1} ${it.car ? 'has-car' : ''}`} style=${{ '--team': it.color || '#888' }}>
       <div class="podium-pos">${i + 1}</div>
-      ${it.car ? html`<img class="podium-car" src=${it.car} alt="" loading="lazy" />` : null}
+      ${it.car ? html`<img class="podium-car" src=${it.car} alt="" loading="lazy" onLoad=${keepCar} />` : null}
       <div class="podium-name">${it.name}</div>
       <div class="podium-sub">${it.sub}</div>
       <div class="podium-pts"><b>${it.points}</b> pkt</div>

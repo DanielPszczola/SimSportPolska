@@ -26,8 +26,9 @@ export function PrivacyPage() {
       reklam ani ciasteczek śledzących. Firmy, które utrzymują stronę i bazę danych (patrz niżej), zapisują techniczne logi połączeń
       (m.in. adres IP i rodzaj przeglądarki) na potrzeby bezpieczeństwa i przez krótki czas.</p>
     <p>W przeglądarce zapisujemy tylko to, co jest niezbędne do działania strony: sesję logowania, ostatnio wybrany sezon
-      i losowy identyfikator potrzebny do głosowania na kierowcę dnia. Te dane nie opuszczają Twojego urządzenia poza
-      zwykłym korzystaniem z tych funkcji, dlatego strona nie wyświetla banera zgody na ciasteczka.</p>
+      i losowy identyfikator potrzebny do głosowania na kierowcę dnia. Trzymamy tam też kopie obejrzanych zdjęć aut, które
+      przejeżdżają w pasku na stronie głównej. Te dane nie opuszczają Twojego urządzenia poza zwykłym korzystaniem z tych funkcji,
+      dlatego strona nie wyświetla banera zgody na ciasteczka.</p>
 
     <h2>Konto Discord</h2>
     <p>Logując się przez Discord, przekazujesz nam z Discorda: <b>identyfikator konta, nazwę użytkownika, nazwę wyświetlaną, awatar</b> oraz <b>adres e-mail</b>. Adres e-mail zapisuje usługa logowania — nie wykorzystujemy go i nie jest widoczny dla administracji ligi.

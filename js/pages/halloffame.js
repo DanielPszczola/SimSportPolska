@@ -1,4 +1,4 @@
-import { html, useAsync, listSeasons, loadSeasonBundle, seriesBase, teamHref, Loader, ErrorBox, Empty, Flag, DriverLink, TeamTag, TeamLogo, formatDate, formatHours } from '../ui.js';
+import { html, useAsync, listSeasons, loadSeasonBundle, seriesBase, teamHref, Loader, ErrorBox, Empty, Flag, DriverLink, TeamTag, TeamLogo, formatDate, formatHours, keepCar } from '../ui.js';
 import { computeStandings, carClass, seasonClasses } from '../scoring.js';
 import { classBundle } from './league.js';
 import { loadEndurance, ClassBadge } from './endurance.js';
@@ -113,7 +113,7 @@ function F1SeasonCard({ x }) {
         <div class="eyebrow">${finished ? '🏆 Mistrz konstruktorów' : 'Prowadzi — konstruktorzy'}</div>
         <div class="hof-champ-name hof-team"><${TeamLogo} team=${team} size=${32} /> <a href=${teamHref('f1', team.id)}>${team.name}</a></div>
         <div class="muted small">${st.teams[0].points} pkt · ${st.teams[0].wins} wygr.</div>
-        ${team.car_url ? html`<img class="hof-car" src=${team.car_url} alt="" loading="lazy" />` : null}
+        ${team.car_url ? html`<img class="hof-car" src=${team.car_url} alt="" loading="lazy" onLoad=${keepCar} />` : null}
       </div>` : null}
     </div>
   </article>`;
