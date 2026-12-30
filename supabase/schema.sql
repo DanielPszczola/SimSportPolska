@@ -348,6 +348,8 @@ alter table public.seasons add column if not exists sprint_points int[];
 -- punkty za najszybsze okrążenie w sprincie (0 = bez punktu) i czy tylko w TOP 10 (opis: migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql)
 alter table public.seasons add column if not exists sprint_fl_point int not null default 0;
 alter table public.seasons add column if not exists sprint_fl_top10 boolean not null default true;
+-- punkty za pole position w sprincie (0 = bez punktu; opis: migrations/2026-12-30_pole_sprintu.sql)
+alter table public.seasons add column if not exists sprint_pole_point int not null default 0;
 -- ile minut przed startem jazdy wyścigi sezonu już „trwają” na stronie (opis: migrations/2026-11-15_czas_wydarzenia.sql)
 alter table public.seasons add column if not exists live_before_minutes int not null default 0
   check (live_before_minutes between 0 and 1440);

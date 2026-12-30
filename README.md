@@ -102,7 +102,7 @@ usuń sezon w panelu admina. Konwersja:
   co do niej trafia, jest publiczne. Admina dodajesz w Supabase (*Authentication → Users*, a potem `insert into admins`).
 - **`js/config.js`** zawiera tylko publiczny adres projektu i klucz `anon`. Zapis blokują reguły bezpieczeństwa (RLS).
   Klucz `service_role` nigdy nie trafia do projektu.
-- **Kopia zapasowa**: Supabase → *Database → Backups*. W darmowym planie warto też co jakiś czas pobrać zrzut bazy.
+- **Kopia zapasowa**: `kopia.bat` (opis niżej). Darmowy plan Supabase nie robi kopii sam, *Database → Backups* działa tylko w płatnych.
 
 ## Hosting
 
@@ -143,6 +143,29 @@ Kopia strony z **własną, lokalną bazą Supabase** (w Dockerze) — do testowa
   „Stop” usuwa ten plik, więc podgląd lokalny (`python tools/serve.py`) znów korzysta z produkcji. Plik nie trafia do repozytorium ani na Vercel.
 - Produkcja nie jest w żaden sposób używana: projekt nie jest „podlinkowany” z Supabase w chmurze.
 - Za pierwszym razem start trwa kilka minut (Docker pobiera obrazy, kilka GB); kolejne — kilkanaście sekund. Dane lokalne zostają między uruchomieniami.
+
+## Kopia zapasowa (`kopia.bat`)
+
+Zapisuje bazę i pliki strony do folderu `kopie/` na tym komputerze. Produkcja jest przy tym tylko czytana.
+
+| tryb | co zapisuje | czego wymaga |
+|---|---|---|
+| **Szybka** | dane ligi (sezony, kierowcy, składy, wyniki, kary, wydarzenia, ogłoszenia) oraz zdjęcia, mapy torów i powtórki | niczego |
+| **Pełna** | to samo oraz konta, rangi, powiązania z Discordem, zgłoszenia, głosy i wyniki z telemetrii | hasła do bazy i Docker Desktop |
+
+- Każda kopia ma własny folder z datą: `dane.json` (do testów i podglądu), `dane.sql` (do przywracania danych ligi),
+  a pełna także `pelna.sql` (cała baza). Pliki strony są wspólne dla wszystkich kopii (`kopie/pliki/`) i pobierają się tylko raz.
+- **Hasło do bazy** to nie jest hasło do strony ani do Supabase. Nowe ustawisz w Supabase: *Connect → Reset database password*;
+  strona z niego nie korzysta. Narzędzie pyta o nie przy każdej pełnej kopii i nigdzie go nie zapisuje.
+- **Przywracanie danych ligi:** Supabase → *SQL Editor* → wklej `dane.sql` → *Run*. Wracają tylko brakujące wiersze
+  (np. przypadkiem usunięty sezon), a tych, które są w bazie, plik nie zmienia. Wraca też to, co od tej daty usunięto celowo.
+  Przy błędzie baza zostaje taka, jaka była.
+- **Nowy projekt Supabase:** `schema.sql`, potem polecenie z nagłówka `dane.sql`, a na końcu `dane.sql` albo `pelna.sql`
+  (ten przez `psql`, bo dla edytora w Supabase może być za duży). Do tego wgranie `kopie/pliki/` do Storage i podmiana
+  starego adresu projektu na nowy w pliku SQL.
+- Kopia nie obejmuje surowych nagrań z aplikacji (prywatny bucket `telemetria`) ani awatarów, bo te są na serwerach Discorda.
+- Folder `kopie/` nie trafia do repozytorium ani na serwer, a podgląd lokalny go nie udostępnia.
+  W `pelna.sql` są e-maile i konta użytkowników, więc nie wysyłaj tego pliku nikomu.
 
 ## Logowanie przez Discord
 
@@ -348,15 +371,16 @@ Strona *Le Mans Ultimate* ma dwie główne zakładki:
 ### Weekendy sprinterskie (liga LMU)
 
 Runda może mieć oprócz wyścigu głównego **sprint**, jak we współczesnej F1. Punkty za sprint ustawia się w sezonie
-(domyślnie **8-7-6-5-4-3-2-1** dla pierwszej ósemki), w każdej klasie osobno, bez punktów za pole i bonusu za ukończenie.
-Można włączyć punkt za najszybsze okrążenie w sprincie. Punkty ze sprintu wliczają się do klasyfikacji, a wygrane, podia,
+(domyślnie **8-7-6-5-4-3-2-1** dla pierwszej ósemki), w każdej klasie osobno, bez bonusu za ukończenie.
+Można włączyć punkt za pole position i za najszybsze okrążenie w sprincie. Punkty ze sprintu wliczają się do klasyfikacji, a wygrane, podia,
 pole, najszybsze okrążenia, starty i remisy liczą się z wyścigów głównych.
 
 - **Włączenie:** *Zarządzanie → LMU Liga → Start sezonu → Kalendarz* — przy dodawaniu rundy zaznacz *Weekend sprinterski*
   albo w tabeli kalendarza zaznacz kolumnę *Sprint*. Pod rundą pojawi się wiersz sprintu (data, okrążenia, pogoda, pora dnia).
   Tor i „do klasyfikacji” są wspólne dla sprintu i wyścigu głównego.
 - **Punktacja sprintu:** *Start sezonu → Ustawienia → Punktacja sprintu* (sekcję widać, gdy sezon ma sprint w kalendarzu):
-  punkty za pozycje oraz punkt za najszybsze okrążenie (0 = bez punktu) z własnym haczykiem „NO punktowane tylko w TOP 10”.
+  punkty za pozycje, punkt za pole position (kierowca z 1. pola startowego) i za najszybsze okrążenie (0 = bez punktu)
+  z własnym haczykiem „NO punktowane tylko w TOP 10”. Te ustawienia są osobne dla sprintu i dla wyścigu głównego.
   Zmiana przelicza też już zatwierdzone sprinty sezonu.
 - **Wyniki:** sprint ma na osi sezonu osobny kafelek przed wyścigiem głównym (wyniki → kary → zatwierdzenie).
   Zmiany w składach (kafelek *Składy* przed sprintem) obowiązują od całej rundy — sprintu i wyścigu głównego.
@@ -364,8 +388,9 @@ pole, najszybsze okrążenia, starty i remisy liczą się z wyścigów głównyc
   a tabela *Runda po rundzie* ma osobną kolumnę sprintu (R3 S).
 - **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-30_sprint.sql` (dodaje tylko kolumnę `races.kind`),
   dla własnej punktacji sprintu `supabase/migrations/2026-12-27_punkty_sprintu.sql` (kolumna `seasons.sprint_points`),
-  a dla punktu za najszybsze okrążenie `supabase/migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql`
-  (kolumny `seasons.sprint_fl_point` i `seasons.sprint_fl_top10`).
+  dla punktu za najszybsze okrążenie `supabase/migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql`
+  (kolumny `seasons.sprint_fl_point` i `seasons.sprint_fl_top10`), a dla punktu za pole position
+  `supabase/migrations/2026-12-30_pole_sprintu.sql` (kolumna `seasons.sprint_pole_point`).
 
 ## Transmisje i „Trwa teraz”
 

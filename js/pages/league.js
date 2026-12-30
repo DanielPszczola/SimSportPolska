@@ -3,7 +3,7 @@ import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
   seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId,
 } from '../ui.js';
-import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSingleEvent, isSprint, sprintPoints, sprintFl, sprintPointsLabel, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
+import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSingleEvent, isSprint, sprintPointsLabel, sprintPointsTitle, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
 import { SingleEvent } from './event.js';
 import { bundleLineup, teamSeats } from '../lineup.js';
@@ -401,7 +401,7 @@ export function RaceResult({ b, race, compact = false, view = null }) {
         ${track?.length_km ? html`<span>📏 ${track.length_km} km</span>` : null}
         ${race.laps ? html`<span>🔁 ${race.laps} okr.</span>` : null}
         ${race.counts === false ? html`<span class="badge badge-warn">Nie liczy się do klasyfikacji</span>` : null}
-        ${isSprint(race) && scored ? html`<span class="badge badge-sprint" title=${`Punkty dla pierwszych ${sprintPoints(b.season).length} miejsc${sprintFl(b.season).point ? ` i za najszybsze okrążenie${sprintFl(b.season).top10 ? ' (w TOP 10)' : ''}` : ''}`}>Sprint · punkty ${sprintPointsLabel(b.season)}</span>` : null}
+        ${isSprint(race) && scored ? html`<span class="badge badge-sprint" title=${sprintPointsTitle(b.season)}>Sprint · punkty ${sprintPointsLabel(b.season)}</span>` : null}
       </div>
       ${b.season.series !== 'f1' ? html`<${RaceConditions} race=${race} />` : null}
       <${DotdResult} b=${b} result=${dotd?.get(race.id)} />

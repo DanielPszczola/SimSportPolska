@@ -1,9 +1,13 @@
 _*.html
 .DS_Store
 Thumbs.db
+__pycache__/
 
 # lokalny pre-prod (preprod.bat)
 js/config.local.js
 tools/bin/
 supabase/.temp/
 supabase/.branches/
+
+# kopie zapasowe bazy (kopia.bat): dane osobowe, nigdy do repozytorium
+kopie/

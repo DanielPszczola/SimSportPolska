@@ -2,7 +2,7 @@ import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, useAsync, seasonUnit, sprintOf, sessionLabel, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
 import { WEATHER } from '../race-conditions.js';
-import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, sprintPoints, sprintFl, sprintPointsLabel, isSprint, licenseRules, warningLimit } from '../scoring.js';
+import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, sprintPoints, sprintFl, sprintPole, sprintPointsLabel, isSprint, licenseRules, warningLimit } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { F1_TEAMS_2026, LMU_CARS, LOGO_PRESETS, CAR_PRESETS } from '../team-assets.js';
 import { lineupAt } from '../lineup.js';
@@ -135,6 +135,7 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
     sprint_points: sprintPoints(season).join(', '),
     sprint_fl_point: sprintFl(season).point,
     sprint_fl_top10: sprintFl(season).top10,
+    sprint_pole_point: sprintPole(season),
     fl_point: season.fl_point ?? (series === 'lmu' ? 0 : 1),
     fl_top10: season.fl_top10 ?? true,
     pole_point: season.pole_point ?? 0,
@@ -177,6 +178,7 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
       ...(scored && hasSprints && sprintPts.join(',') !== sprintPoints(season).join(',') ? { sprint_points: sprintPts } : {}),
       ...(scored && hasSprints && sprintFl(f).point !== sprintFl(season).point ? { sprint_fl_point: sprintFl(f).point } : {}),
       ...(scored && hasSprints && sprintFl(f).top10 !== sprintFl(season).top10 ? { sprint_fl_top10: sprintFl(f).top10 } : {}),
+      ...(scored && hasSprints && sprintPole(f) !== sprintPole(season) ? { sprint_pole_point: sprintPole(f) } : {}),
       // wyprzedzenie „trwa” — tylko gdy zmienione (bez aktualizacji bazy reszta ustawień zapisuje się jak dotąd)
       ...(f.live_before_minutes !== (Number(season.live_before_minutes) || 0) ? { live_before_minutes: f.live_before_minutes } : {}),
       // limit ostrzeżeń i regulamin punktów karnych — też tylko gdy zmienione
@@ -194,8 +196,10 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
       try {
         s = await (isNew ? db.insert('seasons', row) : db.update('seasons', season.id, row));
       } catch (err) {
-        if (!/sprint_fl_/.test(err.message)) throw err;
-        alert('Punkt za najszybsze okrążenie w sprincie wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/2026-12-30_najszybsze_okrazenie_sprintu.sql (niczego nie usuwa), a potem zapisz jeszcze raz.');
+        const [what, file] = /sprint_pole_point/.test(err.message) ? ['pole position', '2026-12-30_pole_sprintu.sql']
+          : /sprint_fl_/.test(err.message) ? ['najszybsze okrążenie', '2026-12-30_najszybsze_okrazenie_sprintu.sql'] : [];
+        if (!file) throw err;
+        alert(`Punkt za ${what} w sprincie wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/${file} (niczego nie usuwa), a potem zapisz jeszcze raz.`);
         throw new Error('Ustawienia nie zostały zapisane');
       }
       if (other) registerClasses(row.class_defs);
@@ -265,8 +269,9 @@ export function SeasonForm({ season, onCancel, onSaved, hasSprints = false }) {
       ${hasSprints ? html`<${FormSection} title="Punktacja sprintu">
         <label class="field span2"><span>Punkty za pozycje (od 1. miejsca)</span><input value=${f.sprint_points} onInput=${set('sprint_points')} /></label>
         <label class="field"><span>Pkt za najszybsze okrążenie</span><input type="number" min="0" value=${f.sprint_fl_point} onInput=${set('sprint_fl_point')} /></label>
+        <label class="field"><span>Pkt za pole position</span><input type="number" min="0" value=${f.sprint_pole_point} onInput=${set('sprint_pole_point')} /></label>
         <div class="field checks span2"><label><input type="checkbox" checked=${f.sprint_fl_top10} onChange=${set('sprint_fl_top10')} /> NO punktowane tylko w TOP 10</label></div>
-        <small class="muted full">W sprincie nie ma punktów za pole position ani bonusu za ukończenie. Domyślnie ${SPRINT_POINTS.join(', ')} (jak w F1).</small>
+        <small class="muted full">W sprincie nie ma bonusu za ukończenie. Domyślnie ${SPRINT_POINTS.join(', ')} (jak w F1).</small>
       <//>` : null}
       <${FormSection} title="Ostrzeżenia i punkty karne">
         <label class="field full"><span>Limit ostrzeżeń</span><input class="w-num" type="number" min="0" max="99" step="1" value=${f.warning_limit} onInput=${set('warning_limit')} />

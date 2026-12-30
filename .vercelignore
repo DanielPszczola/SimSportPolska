@@ -6,4 +6,6 @@ wyniki_ligi.json
 README.md
 _*.html
 preprod.bat
+kopia.bat
+kopie/
 js/config.local.js
