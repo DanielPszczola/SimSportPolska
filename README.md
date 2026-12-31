@@ -181,7 +181,8 @@ Kierowcy logują się kontem Discord (link **Zaloguj** w nagłówku → `#/konto
   więc wcześniejsze wpisy w tej postaci rozpoznają się same (tekst bez nawiasu traktujemy jako nick),
 - **prośba o nick**: w *Moje konto* kierowca klika „Zmień nick” i podaje imię, nazwisko i/lub nick (razem najwyżej 40 znaków); moderator zatwierdza
   albo odrzuca prośbę w *Zarządzanie → Baza danych → Kierowcy* (lista „Prośby o zmianę nicku” nad bazą kierowców).
-  Zatwierdzony nick — tak samo jak nick zmieniony ręcznie w bazie kierowców — **nie jest już nadpisywany** nickiem z Discorda
+  Admin i moderator mogą też od razu zmienić nick w profilu kierowcy (✎ obok nazwy).
+  Zatwierdzony nick — tak samo jak nick zmieniony ręcznie — **nie jest już nadpisywany** nickiem z Discorda
   (awatar dalej się odświeża). **Baza:** uruchom `supabase/migrations/2026-11-11_prosba_o_nick.sql`.
 
 **Konfiguracja (jednorazowo):**
@@ -459,7 +460,9 @@ Zarządzanie → wyścig → **„Wyniki”** ma dwie zakładki: **„Z aplikacj
 **Etap 1 — wynik i przypisanie kierowców** (zakładka „Z aplikacji”):
 - lista paczek z aplikacji, przy każdej informacja, czy ma nagranie; paczkę można **odrzucić** (z powodem; odrzucone da się przywrócić);
 - **„Przypisz kierowców”**: każdy nick z gry dostaje kierowcę strony. Podpowiedzi biorą się z zapamiętanych przypisań
-  (nick albo Steam ID w LMU) i ze zgodnego nicku. Kierowców AI strona domyślnie pomija;
+  (nick albo Steam ID w LMU) i ze zgodnego nicku. Kierowców AI strona domyślnie pomija.
+  W polu kierowcy jest wyszukiwarka (znajduje też nicki z literówką) i **„+ Nowy kierowca”**, który od razu dodaje osobę do bazy.
+  Przypisania zostają po wyjściu z ekranu, do odświeżenia albo zamknięcia strony;
 - strona ostrzega przy niepełnej klasyfikacji, braku czasów, nicku zastępczym z gry i innej klasie auta niż w składzie;
 - wiersze trafiają do zwykłego formularza wyników. Zespół i klasa biorą się ze składu, nie z gry (nazwa zespołu z gry nie jest używana);
 - z paczki brane jest tylko to, co strona już zbiera: kolejność, pole startowe, status, czas, okrążenia straty,

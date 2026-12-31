@@ -1,6 +1,7 @@
-import { useState } from '../../vendor/preact-htm.js';
+import { useState, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, seasonBase, seasonTeamHref, unit, plural, useAsync, loadSeasonBundle, driverSeat, sessionLabel, Flag, TeamTag, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, formatDate, formatHours } from '../ui.js';
+import { useSession } from '../session.js';
+import { html, seasonBase, seasonTeamHref, unit, plural, useAsync, loadSeasonBundle, driverSeat, sessionLabel, Flag, TeamTag, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, formatDate, formatHours, NickFields, showModal, closeModal, toast } from '../ui.js';
 import { computeRaceByClass, computeStandings, CAR_CLASSES, carClass, seasonStyle, seasonHasPoints, isSprint } from '../scoring.js';
 import { classBundle } from './league.js';
 import { loadEndurance, ClassBadge as EndClassBadge } from './endurance.js';
@@ -22,18 +23,24 @@ export function DriverPage({ driverId, tab }) {
     const [bundles, end] = await Promise.all([Promise.all(seasons.map((s) => loadSeasonBundle(s.id))), loadEndurance()]);
     return { bundles, end };
   }, [driverId]);
+  const { isStaff } = useSession();
+  const [renamed, setRenamed] = useState(null); // { driver, nick } — nick zmieniony przed chwilą; bez pobierania wszystkich sezonów od nowa
 
   let body;
   let driver = null;
+  let drivers = [];
   if (data.loading) body = html`<${Loader} />`;
   else if (data.error) body = html`<${ErrorBox} error=${data.error} />`;
   else {
     const { bundles, end } = data.data;
     driver = bundles[0]?.driverById.get(driverId) ?? end.driverById.get(driverId) ?? null;
+    drivers = [...(bundles[0] ?? end).driverById.values()];
     body = driver
       ? html`<${Profile} bundles=${bundles} end=${end} driverId=${driverId} initial=${tab} />`
       : html`<${Empty}>Nie znaleziono kierowcy.<//>`;
   }
+  const nick = renamed?.driver === driver ? renamed.nick : driver?.nick;
+  const editNick = () => showModal(html`<${NickModal} driver=${driver} nick=${nick} drivers=${drivers} onSaved=${(v) => setRenamed({ driver, nick: v })} />`);
 
   return html`<div>
     <div class="section-head">
@@ -42,11 +49,61 @@ export function DriverPage({ driverId, tab }) {
           <span class="series-chip admin">KIEROWCA</span>
           ${driver?.avatar_url ? html`<img class="driver-avatar" src=${driver.avatar_url} alt="" />` : null}
           ${driver ? html`<${Flag} code=${driver.country_code} size=${32} />` : null}
-          <h1>${driver?.number != null && driver?.number !== '' ? html`<span class="num big">${driver.number}</span> ` : null}${driver?.nick ?? 'Profil kierowcy'}</h1>
+          <h1>${driver?.number != null && driver?.number !== '' ? html`<span class="num big">${driver.number}</span> ` : null}${nick ?? 'Profil kierowcy'}</h1>
+          ${driver && isStaff ? html`<button type="button" class="btn btn-sm btn-ghost nick-pen" title="Zmień nick" aria-label="Zmień nick" onClick=${editNick}>✎</button>` : null}
         </div>
       </div>
     </div>
     <div class="wrap page">${body}</div>
+  </div>`;
+}
+
+/** Zmiana nicku z profilu (admin i moderator) — ten sam zapis co w Baza danych → Kierowcy. */
+function NickModal({ driver, nick, drivers, onSaved }) {
+  const [value, setValue] = useState(nick);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const box = useRef(null);
+  const pressed = useRef(null);
+  useEffect(() => {
+    box.current.querySelector('.nick-fields label:last-child input').focus();
+    const onKey = (e) => { if (e.key === 'Escape') closeModal(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const name = value.trim();
+  const taken = drivers.some((d) => d.id !== driver.id && d.nick.toLowerCase() === name.toLowerCase());
+  const save = async (e) => {
+    e.preventDefault();
+    if (name === nick) return closeModal();
+    setBusy(true);
+    setError('');
+    try {
+      await db.update('drivers', driver.id, { nick: name });
+      onSaved(name);
+      closeModal();
+      toast(`Zapisano: ${name}`);
+    } catch (err) {
+      setError(/duplicate key/i.test(err.message) ? 'Taki nick ma już inny kierowca.' : `Nie udało się zapisać: ${err.message}`);
+      setBusy(false);
+    }
+  };
+
+  // zamyka klik w tło, ale nie zaznaczanie tekstu, które zaczęło się w polu, a skończyło poza oknem
+  return html`<div class="modal-backdrop" onPointerDown=${(e) => { pressed.current = e.target; }}
+    onClick=${(e) => e.target === e.currentTarget && pressed.current === e.currentTarget && closeModal()}>
+    <div class="modal nick-modal" role="dialog" aria-modal="true" aria-label="Zmień nick" ref=${box}>
+      <header class="modal-head"><h3>Zmień nick</h3><button type="button" class="btn btn-sm" onClick=${closeModal} aria-label="Zamknij">✕</button></header>
+      <form class="modal-body" onSubmit=${save}>
+        <${NickFields} value=${nick} onChange=${(v) => { setValue(v); setError(''); }} />
+        ${taken || error ? html`<p class="hint warn">${taken ? 'Taki nick ma już inny kierowca.' : error}</p>` : null}
+        <div class="form-actions">
+          <button class="btn btn-accent" disabled=${busy || taken || !name}>${busy ? 'Zapisywanie…' : 'Zapisz'}</button>
+          <button type="button" class="btn" onClick=${closeModal}>Anuluj</button>
+        </div>
+      </form>
+    </div>
   </div>`;
 }
 

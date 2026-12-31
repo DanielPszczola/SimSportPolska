@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { useAsync, attempt, formatDate, parseNick } from '../ui.js';
 import { formatDuration, seasonStyle, seasonClasses } from '../scoring.js';
 import { PREPROD_LOGINS } from '../config.js';
+import { DriverPicker, normNick } from './driver-picker.js';
 import { ReplayPlayer, makeReplay, readJsonFile, gzipJson, siteResolver, RAW_BUCKET, REPLAY_BUCKET } from '../pages/replay.js';
 
 // Wyniki z aplikacji „SSP Telemetria” (zakładka „Z aplikacji” w kroku „Wyniki”; ręczne wpisywanie zostaje obok).
@@ -23,9 +24,6 @@ const SUMMARY_COLS = 'id,package_id,game,session_type,track_name,session_started
 /** Gry pasujące do sezonu (seria F1 / LMU albo styl wydarzenia); paczki „demo” tylko w lokalnym pre-prodzie. */
 export const gamesFor = (season) => [seasonStyle(season) === 'lmu' ? 'lmu' : 'f1_25', ...(PREPROD_LOGINS ? ['demo'] : [])];
 
-/** Nick do porównań: małe litery, bez polskich znaków, spacji i znaków specjalnych. */
-export const normNick = (s) => String(s ?? '').replace(/[łŁ]/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .toLowerCase().replace(/[^a-z0-9]+/g, '');
 // F1: gracz z wyłączonym „pokazywaniem nazwy” ma nick zastępczy
 const isPlaceholder = (name) => /^(player|gracz|driver)\s*\d*$/i.test(String(name ?? '').trim());
 
@@ -123,7 +121,7 @@ export function AppResults({ b, race, seats, teamClass, blankRow, hasResults, re
   const entry = open && rows.find((x) => x.id === open);
   if (entry) {
     return html`<${Stages} stage=${1} hasRecording=${entry.recording_path ? undefined : false} />
-      <${ImportMapping} key=${open} b=${b} race=${race} seats=${seats} entry=${entry} hasResults=${hasResults}
+      <${ImportMapping} key=${open} b=${b} race=${race} seats=${seats} entry=${entry} hasResults=${hasResults} reload=${reload}
         onCancel=${() => setOpen(null)}
         onDone=${(r, meta) => { setOpen(null); setForm({ rows: rowsFromPackage(r.pkg, r.mapping, { seats, teamClass, season: b.season, blankRow }), meta }); }} />`;
   }
@@ -239,16 +237,22 @@ function RecordingStage({ b, race, entry, reload, goNext, onUndo }) {
     </div>`;
 }
 
+// przypisania z otwartych paczek: zostają po wyjściu z ekranu (do zamknięcia albo odświeżenia strony).
+// { id paczki: { at, map } } — at = wersja paczki; wysłana ponownie z aplikacji zaczyna od nowa, bo wiersze mogą być inne
+const drafts = new Map();
+
 /** Ekran przypisania: wiersz z paczki -> kierowca strony (albo pominięcie). */
-function ImportMapping({ b, race, seats, entry, hasResults, onCancel, onDone }) {
+function ImportMapping({ b, race, seats, entry, hasResults, reload, onCancel, onDone }) {
   const data = useAsync(async () => {
     const [[full], aliases] = await Promise.all([
-      db.list('telemetry_imports', { cols: 'id,payload', eq: { id: entry.id } }),
+      db.list('telemetry_imports', { cols: 'id,payload,updated_at', eq: { id: entry.id } }),
       db.list('telemetry_aliases', { eq: { game: entry.game }, order: ['updated_at', false] }).catch(() => []), // najnowsze przypisanie wygrywa
     ]);
     const pkg = full?.payload;
     if (!pkg || pkg.format !== 'ssp-telemetry' || !Array.isArray(pkg.results)) throw new Error('To nie jest paczka wyników z aplikacji (format ssp-telemetry)');
     const results = [...pkg.results].sort((x, y) => (x.position ?? 999) - (y.position ?? 999));
+    const draft = drafts.get(entry.id);
+    if (draft?.at === full.updated_at) return { pkg: { ...pkg, results }, at: draft.at, mapping: draft.map.map((m) => (b.driverById.has(m.driver_id) ? m : { ...m, driver_id: '' })) };
     const used = new Set();
     const mapping = results.map((r) => {
       const guess = r.driver?.isAI ? '' : guessDriver(r, { drivers: b.drivers, seats, aliases });
@@ -256,14 +260,19 @@ function ImportMapping({ b, race, seats, entry, hasResults, onCancel, onDone }) 
       if (driver_id) used.add(driver_id);
       return { driver_id, skip: !!r.driver?.isAI, auto: !!driver_id };
     });
-    return { pkg: { ...pkg, results }, mapping };
+    return { pkg: { ...pkg, results }, at: full.updated_at, mapping };
   }, [entry.id]);
   const [mapping, setMapping] = useState(null);
+  const [created, setCreated] = useState([]); // dodani tutaj — zanim odświeżą się dane sezonu
   if (data.loading && !data.data) return html`<div class="subform"><p class="muted">Wczytywanie paczki…</p></div>`;
   if (data.error) return html`<div class="subform"><p class="hint warn">${data.error.message}</p><button class="btn btn-sm" onClick=${onCancel}>← Wróć</button></div>`;
   const { pkg } = data.data;
   const map = mapping || data.data.mapping;
-  const set = (i, patch) => setMapping(map.map((m, j) => (j === i ? { ...m, ...patch, auto: false } : m)));
+  const set = (i, patch) => setMapping((prev) => {
+    const next = (prev || data.data.mapping).map((m, j) => (j === i ? { ...m, ...patch, auto: false } : m));
+    drafts.set(entry.id, { at: data.data.at, map: next });
+    return next;
+  });
   const multi = !!pkg.session?.multiclass;
 
   const kept = map.filter((m) => !m.skip);
@@ -275,10 +284,11 @@ function ImportMapping({ b, race, seats, entry, hasResults, onCancel, onDone }) 
   const ai = pkg.results.filter((r) => r.driver?.isAI).length;
   const placeholders = pkg.results.filter((r) => !r.driver?.isAI && isPlaceholder(r.driver?.name)).length;
 
-  const inSeason = b.drivers.filter((d) => seats.get(d.id)?.team_id);
-  const reserve = b.drivers.filter((d) => seats.has(d.id) && !seats.get(d.id).team_id);
-  const others = b.drivers.filter((d) => !seats.has(d.id));
-  const opts = (list) => list.map((d) => html`<option value=${d.id}>${d.nick}</option>`);
+  const groups = [
+    [`Skład na rundę ${race.round}`, b.drivers.filter((d) => seats.get(d.id)?.team_id)],
+    ['Rezerwa', b.drivers.filter((d) => seats.has(d.id) && !seats.get(d.id).team_id)],
+    ['Spoza składu sezonu', [...created.filter((d) => !b.driverById.has(d.id)), ...b.drivers.filter((d) => !seats.has(d.id))]],
+  ].filter(([, list]) => list.length);
 
   const finish = () => {
     if (missing) return alert(`Przypisz kierowcę albo zaznacz „Pomiń” w ${missing} ${missing === 1 ? 'wierszu' : 'wierszach'}`);
@@ -317,12 +327,8 @@ function ImportMapping({ b, race, seats, entry, hasResults, onCancel, onDone }) 
           <td>${r.status ?? '—'}</td>
           <td class="r mono small">${r.status === 'FIN' && r.timeWithPenaltiesMs ? formatDuration(r.timeWithPenaltiesMs) : r.lapsDown ? `+${r.lapsDown} okr.` : ''}</td>
           <td class="r mono small">${r.bestLapMs ? formatDuration(r.bestLapMs) : ''}</td>
-          <td>${m.skip ? html`<span class="muted small">pominięty</span>` : html`<select value=${m.driver_id} onChange=${(e) => set(i, { driver_id: e.target.value })}>
-              <option value="">— wybierz —</option>
-              <optgroup label=${`Skład na rundę ${race.round}`}>${opts(inSeason)}</optgroup>
-              ${reserve.length ? html`<optgroup label="Rezerwa">${opts(reserve)}</optgroup>` : null}
-              ${others.length ? html`<optgroup label="Spoza składu sezonu">${opts(others)}</optgroup>` : null}
-            </select>
+          <td>${m.skip ? html`<span class="muted small">pominięty</span>` : html`<${DriverPicker} value=${m.driver_id} groups=${groups} label=${`Kierowca strony dla ${d.name ?? '?'}`} newNick=${isPlaceholder(d.name) ? '' : d.name}
+              onChange=${(id) => set(i, { driver_id: id })} onCreate=${(x) => { setCreated((c) => [...c, x]); set(i, { driver_id: x.id }); reload(); }} />
             ${m.auto ? html` <span class="muted small" title="Podpowiedź: zapamiętane przypisanie albo zgodny nick">✓ dopasowano</span>` : null}
             ${dup(m) ? html` <span class="badge badge-pen">dwa razy</span>` : null}
             ${classMismatch ? html` <span class="badge badge-warn" title="Klasa w wynikach będzie wg składu — zmienisz ją w formularzu">w składzie: ${seatClass}</span>` : null}`}</td>
@@ -332,7 +338,7 @@ function ImportMapping({ b, race, seats, entry, hasResults, onCancel, onDone }) 
     </table></div>
     <div class="form-actions">
       <button class="btn btn-accent" disabled=${missing || dups} onClick=${finish}>Wczytaj do formularza wyników</button>
-      <span class="muted small">${missing ? `Brakuje przypisania: ${missing}. ` : ''}${dups ? 'Kierowca powtarza się. ' : ''}Zespół (auto) i klasa biorą się ze składu przypisanego kierowcy.</span>
+      <span class="muted small">${missing ? `Brakuje przypisania: ${missing}. ` : ''}${dups ? 'Kierowca powtarza się. ' : ''}Zespół (auto) i klasa biorą się ze składu przypisanego kierowcy; dla osób spoza składu wybierzesz je w formularzu.</span>
     </div>
   </div>`;
 }
