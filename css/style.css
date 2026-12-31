@@ -1257,42 +1257,104 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .btn-discord:hover { text-decoration: none; filter: brightness(1.1); transform: translateY(-1px); }
 
 /* ---------- Galeria sław ---------- */
-.hof-chip { background: var(--gold); color: #2b1d00; font-style: normal; }
-.hof-section { margin-bottom: 34px; }
-.hof-section > h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.hof-seasons { display: flex; flex-direction: column; gap: 16px; }
-.hof-card { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--gold); border-radius: 14px; overflow: hidden; }
-.hof-card.running { border-left-color: var(--warn); }
-.hof-card-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 18px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
-.hof-card-head h3 { margin: 0; color: var(--text); font-size: 1.25rem; font-style: italic; }
-.hof-card-head .badge { margin-left: 0; }
-.hof-champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; padding: 16px 18px 18px; }
-.hof-champ {
-  --team: var(--gold);
-  display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); border-top: 4px solid var(--team);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--team) 18%, var(--bg-2)), var(--bg-2) 60%);
+.hof-head .section-head-inner { position: relative; }
+.hof-head .section-head-inner::after {  /* złote pasy, jak limonkowe na stronie głównej */
+  content: ''; position: absolute; inset: 0 16px 0 auto; width: clamp(84px, 20vw, 130px);
+  background: linear-gradient(112deg, transparent 36%, rgba(245, 197, 66, .45) 36% 41%, transparent 41% 49%, var(--gold) 49% 66%, transparent 66%);
 }
-.hof-champ .eyebrow { display: flex; align-items: center; gap: 6px; }
-.hof-champ-name { font-size: 1.35rem; font-weight: 900; }
-.hof-champ-name .driver-link { font-size: inherit; }
-.hof-team { display: flex; align-items: center; gap: 10px; }
-.hof-team a { color: var(--text); }
-.hof-car { max-width: 280px; width: 100%; margin-top: 6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .45)); }
-.hof-podium { list-style: none; margin: 6px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 4px; }
-.hof-podium li { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
-.hof-podium .pos { min-width: 24px; height: 22px; font-size: .8rem; }
-.hof-podium .pts { margin-left: auto; font-weight: 700; color: var(--muted); }
-.hof-endurance { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
-.hof-end-card { --cls: var(--accent); display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--cls); border-radius: 12px; padding: 14px; }
-.hof-end-car { display: flex; align-items: center; justify-content: center; min-height: 80px; }
-.hof-end-car img { max-width: 100%; max-height: 90px; object-fit: contain; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .45)); }
-.hof-end-trophy { font-size: 3rem; }
-.hof-end-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.hof-end-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 1.05rem; }
-.hof-end-drivers { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.hof-chip { background: var(--gold); color: #2b1d00; }
+.hof-trophy { display: block; width: 1.5em; height: 1.5em; }
+.hof-section { margin-bottom: 44px; }
+.hof-section > h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.hof-section .class-badge { background: color-mix(in srgb, var(--cls) 16%, var(--bg)); }  /* kryjące tło: plakietka leży na barwach zespołu i na zdjęciach */
+
+/* sezon = jeden baner: numer | mistrz kierowców | mistrz konstruktorów (LMU: mistrz każdej klasy) */
+.hof-season { display: grid; margin-bottom: 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-2); }
+.hof-no { margin: 0; color: var(--gold); background: linear-gradient(160deg, color-mix(in srgb, var(--gold) 20%, var(--bg-2)), var(--bg-2) 75%); }
+.hof-no a { display: flex; align-items: center; gap: 10px; padding: 8px 18px; color: inherit; }
+.hof-no a:hover { text-decoration: none; background: color-mix(in srgb, var(--gold) 9%, transparent); }
+.hof-no a:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+.hof-no span { font-size: .9rem; letter-spacing: .16em; overflow-wrap: anywhere; }
+.hof-no b { font-size: 2.4rem; font-weight: 700; font-style: italic; line-height: 1; padding-right: .12em; color: transparent; background: linear-gradient(180deg, #ffe9a8, var(--gold) 50%, #b27a12); -webkit-background-clip: text; background-clip: text; }
+
+/* jeden tytuł; układ zależy od szerokości pola (telefon, kilka pól obok siebie, cała szerokość) */
+.hof-title {
+  --in: 36px; --logo: 0px; container-type: inline-size;
+  background: radial-gradient(75% 130% at 72% 45%, color-mix(in srgb, var(--team) 48%, transparent), transparent 75%), linear-gradient(90deg, color-mix(in srgb, var(--team) 14%, var(--bg-2)), var(--bg-2));
+}
+.hof-in { display: grid; grid-template: 'car' 'what' 'name' 'tag' 'score' 'next' / minmax(0, 1fr); gap: 8px 16px; padding: 16px 18px 18px; }
+.hof-title.team { --logo: 52px; }
+.team .hof-in { grid-template: 'what what' 'name name' 'score car' / auto minmax(0, 46%); justify-content: space-between; align-items: center; }
+.hof-what { grid-area: what; display: flex; align-items: center; gap: 7px; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--gold); }
+.hof-what .hof-trophy { width: 17px; height: 17px; }
+.hof-name {  /* długi nick albo pełna nazwa zespołu dostaje mniejszą czcionkę, żeby zmieścić się w wierszu (--w: miejsce, --len: liczba znaków) */
+  --w: 100cqi - var(--in); --max: 2.6rem; grid-area: name; justify-self: start; display: flex; align-items: center; gap: 12px; color: var(--text); font-weight: 700; font-style: italic; line-height: 1.05;
+  font-size: clamp(1.2rem, (var(--w) - var(--logo)) / (var(--len) * .6), var(--max)); text-transform: uppercase; overflow-wrap: anywhere;
+}
+.hof-tag { grid-area: tag; }
+.hof-tag .team-tag { white-space: normal; }
+.hof-score { grid-area: score; display: flex; flex-wrap: wrap; gap: 0 20px; white-space: nowrap; color: color-mix(in srgb, var(--text) 80%, transparent); }
+.hof-score b { margin-right: 2px; font-size: 1.55rem; font-weight: 900; line-height: 1.2; color: var(--text); }
+.hof-next { grid-area: next; list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-self: start; gap: 8px; }
+.hof-next li { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 8px; background: rgba(11, 7, 22, .5); font-weight: 700; color: var(--muted); }
+.hof-next a { color: var(--text); overflow-wrap: anywhere; }
+.hof-next a:hover { color: var(--accent); }
+.hof-next .pos { min-width: 24px; height: 22px; font-size: .8rem; }
+.hof-car { grid-area: car; width: 100%; aspect-ratio: 3.35; object-fit: contain; filter: drop-shadow(0 14px 14px rgba(0, 0, 0, .5)); }
+.lmu .hof-car { aspect-ratio: 2.5; margin-top: -9%; }
+.hof-cup { display: none; }  /* mistrz bez zdjęcia auta: w szerokim polu duży puchar w barwach zespołu */
+
+@container (min-width: 620px) {
+  .hof-in, .team .hof-in { grid-template: 'what car' 'name car' 'tag car' 'score car' 'next car' 1fr / minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; justify-content: stretch; padding: 24px 18px; }
+  .hof-name { --w: 40cqi - .4 * (var(--in) + 24px); --max: 3.2rem; }
+  .hof-car { justify-self: end; align-self: center; max-width: 620px; }
+  .hof-car.hof-cup { display: grid; place-items: center; aspect-ratio: auto; margin: 0; color: color-mix(in srgb, var(--team) 45%, transparent); }
+  .hof-cup .hof-trophy { width: 150px; height: 150px; }
+}
+@media (min-width: 1100px) {
+  .hof-season { grid-template-columns: 150px; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+  .hof-title.main { --in: 128px; grid-column: span 2; }
+  .hof-no a { flex-direction: column; justify-content: center; gap: 4px; height: 100%; padding: 16px 30px 16px 8px; text-align: center; }
+  .hof-no b { font-size: 6.4rem; line-height: .95; }
+  .hof-no b.long { font-size: 3rem; line-height: 1.1; }
+  /* ukośne krawędzie, jak w logo */
+  .hof-title { --in: 92px; margin-left: -36px; clip-path: polygon(36px 0, 100% 0, 100% 100%, 0 100%); }
+  .hof-title .hof-in { height: 100%; padding: 28px 30px 24px 62px; }
+  .hof-title.main .hof-in { padding-right: 66px; }
+  @container (max-width: 619.9px) {  /* wąskie pola obok siebie: najpierw podpis (w jednej linii we wszystkich), pod nim auto */
+    .hof-in, .team .hof-in { grid-template: 'what' 'name' 'tag' 'score' 'next' 'car' 1fr / minmax(0, 1fr); }
+    .hof-car { align-self: end; max-width: 390px; }
+    .same .hof-in { grid-template-rows: auto; align-content: center; }
+    .same .team-logo { width: 72px !important; height: 72px !important; }
+    .same .hof-name { --logo: 84px; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {  /* po najechaniu auto lekko rusza do przodu */
+  .hof-car { transition: transform .5s cubic-bezier(.2, .8, .3, 1); }
+  .hof-title:hover .hof-car { transform: translateX(10px); }
+}
+
+.hof-crews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.hof-crew { --medal: var(--text); display: flex; flex-direction: column; max-width: 640px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.hof-crew.p1 { --medal: var(--gold); }
+.hof-crew.p2 { --medal: var(--silver); }
+.hof-crew.p3 { --medal: var(--bronze); }
+.hof-photo { position: relative; aspect-ratio: 2.2; overflow: hidden; background: radial-gradient(circle at 50% 40%, var(--primary-deep), var(--bg-2)); }
+.hof-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hof-photo img.cutout { object-fit: contain; }
+.hof-result { position: absolute; inset: auto 0 0; display: flex; align-items: baseline; gap: 8px; padding: 44px 18px 8px; background: linear-gradient(transparent, color-mix(in srgb, var(--surface) 80%, transparent) 55%, var(--surface)); font-weight: 700; text-shadow: 0 0 10px var(--bg), 0 0 3px var(--bg); }
+.hof-result b { font-size: 3rem; font-style: italic; line-height: .9; color: var(--medal); }
+.hof-crew-body { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px 18px 16px; }
+.hof-crew h3 { margin: 0; font-size: 1.35rem; }
+.hof-crew h3 a, .hof-crew li a { color: var(--text); }
+.hof-crew h3 a:hover, .hof-crew li a:hover { color: var(--accent); text-decoration: none; }
+.hof-crew ul { list-style: none; margin: 8px 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.hof-crew li { padding: 3px 11px; border-radius: 8px; background: var(--surface-2); font-weight: 600; font-size: .92rem; }
+.hof-where { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.hof-where span { margin-left: auto; white-space: nowrap; }
 .badge-hof { background: rgba(245, 197, 66, .18); color: var(--gold); text-decoration: none; }
 .check-inline { display: inline-flex; align-items: center; gap: 8px; padding: 7px 0; font-weight: 700; }
-@media (max-width: 520px) { .hof-end-card { grid-template-columns: 1fr; } }
 .radio-line { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text); font-size: .9rem; }
 
 /* ---------- Inne: open lobby ---------- */
@@ -1680,17 +1742,42 @@ body.has-dotd-float .site-footer { padding-bottom: 96px; }
 
 .signup-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 14px; }
 .signup-filters { margin-bottom: 12px; }
-.signup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
-.signup-card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.signup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+/* --parts = ile części ma karta (nagłówek, zdjęcia, odpowiedzi, zaznaczenia, stopka); wspólne wiersze siatki trzymają je na równi w sąsiednich kartach */
+.signup-card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span var(--parts); gap: 10px; }
 .signup-card.signup-accepted { border-left-color: var(--ok); }
-.signup-card.signup-rejected { border-left-color: var(--line); opacity: .75; }
+.signup-card.signup-rejected { border-left-color: var(--line); }
+.signup-rejected:not(:has(.proof-zoom)) { opacity: .75; }  /* powiększone zdjęcie nie może być przygaszone razem z kartą */
 .signup-card-head { display: flex; align-items: center; gap: 10px; }
 .signup-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; display: inline-grid; place-items: center; background: #5865f2; color: #fff; font-weight: 900; }
-.signup-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.signup-answers { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 4px 12px; margin: 0; font-size: .9rem; }
-.signup-answers dt { color: var(--muted); }
-.signup-answers dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.signup-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.signup-who { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.signup-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; }
+.signup-photos figure { min-width: 0; margin: 0; }
+.signup-photos figcaption { margin-bottom: 5px; font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* każde zdjęcie w takiej samej ramce i w całości; przy innych proporcjach boki wypełnia jego rozmyta kopia */
+.signup-photos .proof-image { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; min-height: 0; max-height: 300px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); text-align: center; }
+.signup-photos .proof-image > span { padding: 10px; }
+.signup-photos .proof-thumb { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: 7px; overflow: hidden; }
+.signup-photos .proof-thumb::before { content: ''; position: absolute; inset: -24px; background: var(--photo) center / cover; filter: blur(16px) brightness(.45); }
+.signup-photos .proof-thumb img { position: relative; width: 100%; height: 100%; max-height: none; object-fit: contain; border: 0; border-radius: 0; }
+.signup-answers { display: flex; flex-wrap: wrap; align-content: start; gap: 8px; margin: 0; }
+.signup-answers > div { flex: 2 1 190px; min-width: 0; padding: 8px 11px; border-radius: 8px; background: var(--bg-2); overflow-wrap: anywhere; }
+.signup-answers > .short { flex: 1 1 110px; }
+.signup-answers > .wide { flex-basis: 100%; }
+.signup-answers dt { font-size: .78rem; line-height: 1.35; color: var(--muted); }
+.signup-answers dd { margin: 3px 0 0; font-weight: 700; line-height: 1.5; white-space: pre-line; }
+.signup-answers dd span { font-weight: 400; }
+.signup-answers .long dd { max-height: 8.2em; overflow-y: auto; font-size: .9rem; font-weight: 400; }  /* długi tekst przewija się w kafelku */
+.signup-checks { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: .84rem; overflow-wrap: anywhere; }
+.signup-checks li { padding-left: 1.5em; text-indent: -1.5em; }
+.signup-checks li::before { content: '✓'; display: inline-block; width: 1.5em; text-indent: 0; font-weight: 900; color: var(--ok); }
+.signup-checks .no { color: var(--muted); }
+.signup-checks .no::before { content: '✕'; color: inherit; }
+.signup-card-foot { display: flex; flex-wrap: wrap; align-items: center; align-content: space-between; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.signup-card-foot > .muted { flex: 1 0 100%; }
+.signup-card-foot select { max-width: 180px; padding-block: 4px; field-sizing: content; }  /* szerokość napisu, nie najdłuższej nazwy zespołu */
+.signup-card-foot option, .signup-card-foot optgroup { text-transform: none; letter-spacing: 0; }
+.signup-card-foot optgroup { font-weight: 700; }
 
 /* ---------- Polityka prywatności, stopka, odpięcie konta ---------- */
 .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }

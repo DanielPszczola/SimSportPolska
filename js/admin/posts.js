@@ -140,7 +140,7 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
         if (!f.form_until) return alert(f.form_kind === 'poll' ? 'Ustaw, do kiedy trwa głosowanie' : 'Ustaw, do kiedy przyjmujesz zgłoszenia');
         if (f.form_kind === 'poll' && options.filter((x) => x.label.trim()).length < 2) return alert('Głosowanie musi mieć co najmniej dwie odpowiedzi');
         if (f.form_kind === 'external' && !/^https?:\/\//i.test(f.form_url.trim())) return alert('Podaj pełny adres formularza, np. https://forms.gle/…');
-        if (f.form_kind === 'internal' && !f.form_season_id) return alert('Wybierz sezon / wydarzenie — przyjęci kierowcy trafią do jego rezerwy');
+        if (f.form_kind === 'internal' && !f.form_season_id) return alert('Wybierz sezon / wydarzenie — przyjęci kierowcy trafią do jego składu');
         if (f.form_kind === 'internal' && f.form_fields.some((x) => !x.label.trim())) return alert('Każde pole formularza musi mieć nazwę');
         if (f.form_fields.some((x) => x.type === 'select' && !(x.options || []).length)) return alert('Pole „Wybór z listy” musi mieć co najmniej jedną opcję');
         if (f.form_kind === 'internal' && f.form_fields.filter((x) => x.type === 'car').length > 1) return alert('Formularz może mieć jedno pole „Wybór auta / zespołu”');
@@ -196,7 +196,7 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
       ${f.form_kind === 'poll' ? html`<${PollEditor} f=${f} setF=${setF} options=${options} setOptions=${setOptions} />` : null}
       ${f.form_kind && f.form_kind !== 'poll' ? html`
         <p class="muted small">${f.form_kind === 'internal'
-          ? 'Zgłaszają się osoby zalogowane przez Discord. Zgłoszenia przeglądasz w panelu (przycisk „Zgłoszenia” przy ogłoszeniu) — przyjęty kierowca trafia do rezerwy wybranego sezonu albo — z polem „Wybór auta / zespołu” — do wybranego auta. Zgłoszenia są usuwane automatycznie 30 dni po zakończeniu zapisów.'
+          ? 'Zgłaszają się osoby zalogowane przez Discord. Zgłoszenia przeglądasz w panelu (przycisk „Zgłoszenia” przy ogłoszeniu) — przyjętego kierowcę dodajesz do rezerwy wybranego sezonu albo od razu do zespołu / auta. Zgłoszenia są usuwane automatycznie 30 dni po zakończeniu zapisów.'
           : 'Przycisk w ogłoszeniu otworzy podany formularz (np. Google Forms, Microsoft Forms). Zgłoszenia zbierasz w tamtym serwisie.'} Ogłoszenie jest na stronie głównej do końca zgłoszeń.</p>
         <div class="form-grid">
           <label class="field"><span>Sezon / wydarzenie${f.form_kind === 'external' ? ' (opcjonalnie)' : ''}</span>

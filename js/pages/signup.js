@@ -30,6 +30,18 @@ export const carMax = (field) => Math.max(1, Number(field.max) || 2);
 export const loadSeats = (postId) => db.rpc('signup_seats', { p_post: postId }).then((rows) => new Map((rows || []).map((r) => [r.team_id, r])), () => new Map());
 export const freeSeats = (field, seat) => carMax(field) - (seat?.lineup || 0) - (field.mode === 'reserve' ? seat?.pending || 0 : 0);
 
+/** Auta / zespoły sezonu do wyboru (formularz i panel zgłoszeń): { teams: w kolejności klas, label: Map(id -> nazwa) }. */
+export function teamChoices(list) {
+  // kolejność klas jak w wynikach: Hypercar, LMP, GT3, potem własne klasy wydarzenia, na końcu auta bez klasy
+  const rank = (c) => (!c ? 1e3 : CAR_CLASSES.some((x) => x.id === c) ? -CAR_CLASSES.findIndex((x) => x.id === c) : 100);
+  const teams = [...list].sort((a, b) => rank(a.car_class) - rank(b.car_class) || String(a.car_class ?? '').localeCompare(String(b.car_class ?? '')) || a.name.localeCompare(b.name) || String(a.created_at).localeCompare(String(b.created_at)));
+  // ta sama nazwa kilka razy (np. dwa takie same auta) → numer przy nazwie
+  const count = new Map(), seen = new Map();
+  for (const t of teams) count.set(t.name, (count.get(t.name) || 0) + 1);
+  const label = new Map(teams.map((t) => { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); return [t.id, count.get(t.name) > 1 ? `${t.name} #${n}` : t.name]; }));
+  return { teams, label };
+}
+
 export const newFieldId = () => `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Czy formularz przyjmuje zgłoszenia (wg daty końca). */
@@ -109,7 +121,7 @@ export function ProofImage({ signupId, fieldId }) {
     };
   }, [signupId, fieldId]);
   return html`<div class="proof-image" ref=${ref}>
-    ${src ? html`<button type="button" class="proof-thumb" onClick=${() => setZoom(true)} title="Powiększ"><img src=${src} alt="Załączone zdjęcie" /></button>`
+    ${src ? html`<button type="button" class="proof-thumb" style=${{ '--photo': `url("${src}")` }} onClick=${() => setZoom(true)} title="Powiększ"><img src=${src} alt="Załączone zdjęcie" /></button>`
       : html`<span class="muted small">${error ? `Nie udało się wczytać zdjęcia: ${error}` : 'Ładowanie zdjęcia…'}</span>`}
     ${zoom ? html`<div class="proof-zoom" onClick=${() => setZoom(false)} title="Zamknij"><img src=${src} alt="Powiększone zdjęcie" /></div>` : null}
   </div>`;
@@ -183,14 +195,7 @@ function CarField({ field, post, value, onChange }) {
     const nick = new Map(drivers.map((d) => [d.id, d.nick]));
     const crew = new Map();
     for (const e of seated) crew.set(e.team_id, [...(crew.get(e.team_id) || []), nick.get(e.driver_id)].filter(Boolean));
-    // kolejność klas jak w wynikach: Hypercar, LMP, GT3, potem własne klasy wydarzenia, na końcu auta bez klasy
-    const rank = (c) => (!c ? 1e3 : CAR_CLASSES.some((x) => x.id === c) ? -CAR_CLASSES.findIndex((x) => x.id === c) : 100);
-    teams.sort((a, b) => rank(a.car_class) - rank(b.car_class) || String(a.car_class ?? '').localeCompare(String(b.car_class ?? '')) || a.name.localeCompare(b.name) || String(a.created_at).localeCompare(String(b.created_at)));
-    // ta sama nazwa kilka razy (np. dwa takie same auta) → numer przy nazwie
-    const count = new Map(), seen = new Map();
-    for (const t of teams) count.set(t.name, (count.get(t.name) || 0) + 1);
-    const label = new Map(teams.map((t) => { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); return [t.id, count.get(t.name) > 1 ? `${t.name} #${n}` : t.name]; }));
-    return { teams, seats, crew, label };
+    return { ...teamChoices(teams), seats, crew };
   }, [post.id]);
   const reserve = field.mode === 'reserve';
   const max = carMax(field);

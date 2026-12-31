@@ -569,15 +569,18 @@ i widzą jego status (czeka / przyjęte / nie przyjęte). Listę zgłoszeń widz
 
 **Zarządzanie → Ogłoszenia → 📝 Zgłoszenia** przy ogłoszeniu pokazuje odpowiedzi z filtrem i pozwala pobrać CSV.
 
-- **Przyjmij do rezerwy:** kierowca trafia do rezerwy wybranego sezonu. Miejsce w zespole przydzielasz potem
-  w *Start → Skład startowy* albo w kafelku *Składy* przed wybraną rundą. Konto bez profilu kierowcy dostaje nowy profil z nickiem z Discorda.
+- **Przyjmij do rezerwy:** kierowca trafia do rezerwy wybranego sezonu. Konto bez profilu kierowcy dostaje nowy profil z nickiem z Discorda.
   Jeśli konto czeka na powiązanie z istniejącym kierowcą, najpierw trzeba to rozpatrzyć w *Zarządzanie → Użytkownicy*.
-- **Odrzuć / Cofnij decyzję:** cofnięcie przyjęcia zdejmuje kierowcę z rezerwy, o ile nie dostał jeszcze miejsca
-  w zespole ani nie ma wyników.
+- **Do zespołu… / Do auta…:** przy zgłoszeniu bez wskazanego auta wybierasz z listy zespół sezonu i kierowca od razu trafia
+  do jego składu. Przy nazwie widać, ilu kierowców już ma, a gdy formularz ma pole *Wybór auta* — ile jest wolnych miejsc.
+  Ta sama lista jest przy osobach przyjętych wcześniej do rezerwy. Działa do zatwierdzenia pierwszego wyścigu sezonu;
+  potem skład startowy jest zablokowany, więc miejsce przydzielasz w kafelku *Składy* przed wybraną rundą.
+- **Odrzuć / Cofnij decyzję:** cofnięcie przyjęcia zdejmuje kierowcę ze składu sezonu, o ile nie ma jeszcze wyników
+  ani zmian w składzie. Kto był w składzie już przed przyjęciem, zostaje w nim.
 
 **Zdjęcia** są prywatne: leżą w bazie (tabela `signup_files`), nie w publicznym magazynie plików. Widzi je autor zgłoszenia
 i moderatorzy, a znikają razem ze zgłoszeniem. Przeglądarka zmniejsza zdjęcie do najwyżej 1 MB, a baza przyjmuje tylko
-JPG, PNG i WebP. W panelu zgłoszeń zdjęcie jest przy odpowiedziach, a klik powiększa je na cały ekran.
+JPG, PNG i WebP. W panelu zgłoszeń każde zdjęcie jest w całości w ramce tej samej wielkości, a klik powiększa je na cały ekran.
 
 **Baza:** jednorazowo uruchom `supabase/migrations/2026-11-01_zgloszenia.sql` (dodaje kolumny formularza w `posts`,
 tabelę `signups` i funkcje zgłoszeń; niczego nie usuwa), dla zdjęć `supabase/migrations/2026-11-04_zgloszenia_zdjecia.sql`,
