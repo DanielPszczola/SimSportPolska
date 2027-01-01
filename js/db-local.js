@@ -95,7 +95,11 @@ export function createLocalDb() {
         r.readAsDataURL(blob);
       });
     },
-    async rpc() {
+    async rpc(name, args) {
+      if (name === 'posts_reorder') { // jak w supabase/schema.sql
+        for (const p of tbl('posts')) if (args.p_ids.includes(p.id)) p.position = args.p_ids.indexOf(p.id) + 1;
+        return save();
+      }
       throw new Error('Ta funkcja wymaga podłączenia Supabase (nie działa w trybie demo)');
     },
     async upsert(table, rows, onConflict) {

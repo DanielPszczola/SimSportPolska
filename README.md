@@ -371,14 +371,18 @@ W bazie samochody LMU są zapisane w tej samej tabeli co zespoły F1 (`teams`), 
 Strona *Le Mans Ultimate* ma dwie główne zakładki:
 
 - **Liga**: Klasyfikacja · Wyniki · Kalendarz · Samochody;
-- **Endurance**: Kalendarz (zaplanowane eventy) · Wyniki (zakończone). Każdy event można rozwinąć, żeby zobaczyć
-  nitkę toru i film z przejazdu **w wersji dla klasy każdego zespołu**.
+- **Endurance**: Kalendarz (zaplanowane eventy) · Wyniki (zakończone). Gdy nic nie jest zaplanowane, od razu otwierają się wyniki.
+  Przy evencie są miniatury nitki toru i filmu z przejazdu **w wersji dla klasy każdego zespołu**; po kliknięciu otwierają się na cały ekran.
 
-**Strona główna** ma dwie kolumny:
+**Strona główna** ma trzy bloki, na szerokim ekranie obok siebie, a na telefonie jeden pod drugim (najpierw ogłoszenia):
 
-- po lewej **Nadchodzące wydarzenia** ze wszystkich serii (F1, liga LMU, Endurance), posortowane po dacie.
-  Kliknięcie otwiera kalendarz na danym wyścigu, a event Endurance od razu się rozwija;
-- po prawej **wyniki bieżących sezonów**: F1 (kierowcy i konstruktorzy) oraz liga LMU (kierowcy w każdej klasie).
+- **Nadchodzące wydarzenia** ze wszystkich serii: najbliższe w dużej karcie z odliczaniem i nitką toru, a pod nim sześć następnych
+  dzień po dniu (`NEXT` w `js/pages/home.js`). Kliknięcie otwiera kalendarz na danym wyścigu, a event Endurance jest tam zaznaczony ramką.
+  Przycisk *Pokaż jeszcze … wydarzeń* otwiera pozostałe w oknie, miesiąc po miesiącu (to samo okno co przy ogłoszeniach: `showRest` w `js/ui.js`).
+  Okno korzysta z danych, które strona główna już ma, więc niczego nie pobiera;
+- **Ogłoszenia** (opis niżej);
+- **Bieżące sezony**: pierwsza piątka w F1 (kierowcy i konstruktorzy) i w lidze LMU (kierowcy w każdej klasie) oraz liczba rozegranych rund.
+  Przed pierwszym wynikiem karta pokazuje datę startu sezonu.
 
 Nazwa ligi w pasku jest ułożona z liter z pełnego logo (`Img/43990b7c-7813-4f4c-b42d-1c398880e75b.png`), a nie z czcionki.
 Ich kształty są w `WORDMARK` w `js/pages/home.js`, więc inny napis wymaga narysowania brakujących liter.
@@ -512,7 +516,7 @@ Wydarzenie działa jak sezon ligi (kalendarz, zespoły/auta, składy, wyniki, ka
 - **Krótki opis:** datę, godzinę i tor strona bierze z kalendarza, więc nie trzeba ich tu wpisywać. Opis, w którym jest tylko termin startu,
   nie jest wyświetlany (żeby się nie powtarzał).
 - **Pozostałe strony:** trwające wydarzenia są w *Nadchodzących wydarzeniach* na stronie głównej,
-  a trwające serie mają kartę z klasyfikacją w *Bieżących sezonach*. Profil kierowcy ma zakładkę *Eventy*.
+  a trwające serie mają od pierwszego zatwierdzonego wyniku kartę z klasyfikacją w *Bieżących sezonach*. Profil kierowcy ma zakładkę *Eventy*.
 - **Baza:** jednorazowo uruchom `supabase/migrations/2026-10-31_inne_wydarzenia.sql` (dodaje kolumny wydarzenia
   w `seasons`, dopuszcza serię `inne` i własne klasy przy autach i wynikach — niczego nie usuwa).
 
@@ -530,9 +534,19 @@ Wydarzenie działa jak sezon ligi (kalendarz, zespoły/auta, składy, wyniki, ka
 
 ## Ogłoszenia
 
-Blok **Ogłoszenia** na górze strony głównej: posty z tytułem, zdjęciem albo filmem (opcjonalnie) i treścią. Dodają je moderatorzy
-i administratorzy w *Zarządzanie → Ogłoszenia*. Przypięte są na początku, potem od najnowszych; widać 3, resztę po kliknięciu
-*Pokaż jeszcze … ogłoszeń*. Adresy `https://…` w treści stają się linkami. Bez ogłoszeń blok się nie wyświetla.
+Blok **Ogłoszenia** na stronie głównej: posty z tytułem, zdjęciem albo filmem (opcjonalnie) i treścią. Dodają je moderatorzy
+i administratorzy w *Zarządzanie → Ogłoszenia*. Na stronie są trzy pierwsze (`CARDS` w `js/pages/announcements.js`),
+ze zdjęciem albo filmem na całą szerokość kolumny. Przycisk *Pokaż jeszcze …* otwiera pozostałe w oknie,
+więc strona nie wydłuża się razem z liczbą ogłoszeń. Gdy wśród nich trwają zapisy albo głosowanie, przycisk to pokazuje.
+Zdjęcie widać zawsze w całości, a po kliknięciu na całym ekranie. *Czytaj dalej* rozwija długą treść.
+Adresy `https://…` w treści stają się linkami. Bez ogłoszeń blok się nie wyświetla.
+
+**Kolejność:** nowe ogłoszenie trafia na początek. *Zmień kolejność* otwiera okno z całą listą: przeciągasz wiersz (na telefonie
+za uchwyt z kropkami) albo wybierasz numer miejsca, a zmiana zapisuje się od razu. Ogłoszenia z zakończonymi zapisami i głosowaniami
+nie są już na stronie głównej, więc w panelu leżą osobno, w zwiniętej liście pod spodem.
+
+- **Baza:** jednorazowo uruchom `supabase/migrations/2027-01-01_kolejnosc_ogloszen.sql` (dodaje kolumnę `posts.position` i funkcję
+  `posts_reorder`, a obecne ogłoszenia zachowują swoją kolejność). Bez tego kolejność jest jak dawniej: przypięte, potem od najnowszych.
 
 **Film zamiast zdjęcia:** w formularzu ogłoszenia wybierz *Film z YouTube* i wklej link do filmu (zwykłego, Shorts albo transmisji).
 Film jest odtwarzany z YouTube, więc nie zajmuje miejsca ani transferu w Supabase i na Vercelu.

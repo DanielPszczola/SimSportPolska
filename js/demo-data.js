@@ -156,11 +156,11 @@ function buildOtherDemo({ uid, now }) {
     ],
     posts: [
       {
-        id: uid(), created_at: new Date(Date.now() - 2 * 86400000).toISOString(), title: 'Witamy na nowej stronie ligi!', image_url: 'assets/hero.jpg', pinned: true, author: 'admin',
+        id: uid(), created_at: new Date(Date.now() - 2 * 86400000).toISOString(), title: 'Witamy na nowej stronie ligi!', image_url: 'assets/hero.jpg', author: 'admin',
         body: 'Tutaj będą pojawiać się ogłoszenia ligi: zapisy na wydarzenia, zmiany w regulaminie i inne informacje.\nRegulamin i kalendarze znajdziecie w zakładkach F1 i Le Mans Ultimate.',
       },
       {
-        id: uid(), created_at: new Date(Date.now() - 5 * 86400000).toISOString(), title: 'Open lobby co czwartek', image_url: null, pinned: false, author: 'admin',
+        id: uid(), created_at: new Date(Date.now() - 5 * 86400000).toISOString(), title: 'Open lobby co czwartek', image_url: null, author: 'admin',
         body: 'Od teraz w każdy czwartek o 20:00 zapraszamy na open lobby w Le Mans Ultimate. Szczegóły w zakładce Eventy → Transmisje.',
       },
     ],

@@ -1,8 +1,8 @@
-import { html, useAsync, cached, listSeasons, loadSeasonBundle, rememberSeason, seriesBase, teamHref, plural, Loader, ErrorBox, Empty, Flag, TeamTag, TeamLogo, formatDate, formatHours, keepCar } from '../ui.js';
+import { html, useAsync, cached, listSeasons, loadSeasonBundle, rememberSeason, seriesBase, teamHref, plural, Loader, ErrorBox, Empty, Flag, TeamTag, TeamLogo, formatDate, keepCar } from '../ui.js';
 import { db } from '../db.js';
 import { computeStandings, carClass, seasonClasses } from '../scoring.js';
 import { classBundle } from './league.js';
-import { loadEndurance, ClassBadge } from './endurance.js';
+import { loadEndurance, ClassBadge, CrewPhoto, extraHours } from './endurance.js';
 
 // Galeria sław: mistrzowie każdego zakończonego sezonu F1 i ligi LMU (w kolejności rozegrania)
 // oraz największe sukcesy Endurance wybrane przez admina (pole „Pokaż w Galerii sław”).
@@ -102,15 +102,14 @@ function Title({ cls = '', what, badge, name, href, logo, tag, row, next, color,
 function Crew({ ev, crew, d }) {
   const track = d.trackById.get(ev.track_id);
   const { position_class: pos, position_overall: overall } = crew;
-  const hours = ev.duration_hours && !/\d\s*h/i.test(ev.name) ? formatHours(ev.duration_hours) : null; // zwykle jest już w nazwie („6H Monza”)
   return html`<article class=${`hof-crew ${pos ? `p${pos}` : ''}`}>
     <div class="hof-photo">
-      ${crew.car_image_url ? html`<img src=${crew.car_image_url} alt="" loading="lazy" onLoad=${({ currentTarget: i }) => i.classList.toggle('cutout', i.naturalWidth / i.naturalHeight > 2.6) /* wycięte auto z boku, a nie zdjęcie */} />` : null}
+      <${CrewPhoto} crew=${crew} />
       <div class="hof-result">${pos ? html`<b>P${pos}</b> <span>w klasie</span>` : null} <${ClassBadge} id=${crew.car_class} />${overall && overall !== pos ? html` <span class="muted">P${overall} ogólnie</span>` : null}</div>
     </div>
     <div class="hof-crew-body">
       <h3><a href=${`#/lmu/endurance/wyniki/${ev.id}`}>${ev.name}</a></h3>
-      <div class="muted">${[crew.car_model, hours].filter(Boolean).join(' · ')}</div>
+      <div class="muted">${[crew.car_model, extraHours(ev)].filter(Boolean).join(' · ')}</div>
       <ul>${(crew.driver_ids || []).map((id) => d.driverById.get(id)).filter(Boolean).map((x) => html`<li><a href=${`#/kierowca/${x.id}`}>${x.nick}</a></li>`)}</ul>
       <div class="hof-where muted small">${track ? html`<${Flag} code=${track.country_code} size=${18} /> ${track.name}` : null}${ev.start_at ? html`<span>${formatDate(ev.start_at, false)}</span>` : null}</div>
     </div>

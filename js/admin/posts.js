@@ -1,18 +1,18 @@
-import { useState } from '../../vendor/preact-htm.js';
+import { useState, useEffect, useLayoutEffect, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, Loader, ErrorBox, attempt, formatDate, ZoomImage, AutoVideo, youtubeId } from '../ui.js';
+import { html, useAsync, Loader, ErrorBox, attempt, formatDate, plural, ZoomImage, AutoVideo, youtubeId, youtubeThumb, Fold, Modal, showModal } from '../ui.js';
 import { useSession, userLabel } from '../session.js';
 import { ImageField, DateTimeInput, toLocalInput, fromLocalInput, SERIES } from './common.js';
-import { sortPosts, PostBody } from '../pages/announcements.js';
-import { FIELD_TYPES, CAR_MODES, newFieldId, formOpen, timeLeft, seasonLabel, signupsPurgeAt } from '../pages/signup.js';
+import { sortPosts, formLabel, PostBody, CARDS } from '../pages/announcements.js';
+import { FIELD_TYPES, CAR_MODES, POLL_SHOW_DAYS, newFieldId, formOpen, postOnHome, timeLeft, seasonLabel, signupsPurgeAt } from '../pages/signup.js';
 import { SignupsAdmin } from './signups.js';
 import { PollResults } from '../pages/poll.js';
 import { seasonStyle } from '../scoring.js';
 
-// Ogłoszenia na stronie głównej (moderator i wyżej): tytuł, zdjęcie albo film, treść, przypięcie i opcjonalnie dodatek:
+// Ogłoszenia na stronie głównej (moderator i wyżej): tytuł, zdjęcie albo film, treść, kolejność i opcjonalnie dodatek:
 // formularz zgłoszeń (własny albo link do zewnętrznego) do wybranego sezonu / wydarzenia albo głosowanie (ankieta).
 
-const EMPTY = { title: '', body: '', image_url: null, pinned: false };
+const EMPTY = { title: '', body: '', image_url: null };
 
 // pola proponowane przy włączeniu własnego formularza (można je zmienić albo usunąć)
 const DEFAULT_FIELDS = () => [
@@ -49,30 +49,151 @@ function PostsList() {
   }
   const { signups, seasons } = data.data;
   const posts = sortPosts(data.data.posts);
+  const live = posts.filter((p) => postOnHome(p));
+  const ended = posts.filter((p) => !postOnHome(p));
   const done = () => {
     setEditing(null);
     data.reload();
+  };
+  const row = (p) => {
+    const mine = signups.filter((x) => x.post_id === p.id);
+    return editing === p.id
+      ? html`<${PostEditor} key=${p.id} post=${p} seasons=${seasons} count=${mine.length} onDone=${done} onCancel=${() => setEditing(null)} />`
+      : html`<${PostRow} key=${p.id} post=${p} seasons=${seasons} signups=${mine} onEdit=${() => setEditing(p.id)} reload=${data.reload} />`;
   };
 
   return html`
     <div class="season-bar">
       <div class="season-bar-title"><span class="eyebrow">Strona główna</span><b class="season-switch-static">Ogłoszenia</b></div>
-      ${editing !== 'new' ? html`<button class="btn btn-accent btn-sm" onClick=${() => setEditing('new')}>+ Nowe ogłoszenie</button>` : null}
+      <div class="head-controls">
+        ${live.length > 1 ? html`<button class="btn btn-sm" onClick=${() => showModal(html`<${PostsOrder} posts=${live} onSaved=${data.reload} />`)}>Zmień kolejność</button>` : null}
+        ${editing !== 'new' ? html`<button class="btn btn-accent btn-sm" onClick=${() => setEditing('new')}>+ Nowe ogłoszenie</button>` : null}
+      </div>
     </div>
-    <p class="muted">Ogłoszenia są widoczne w bloku <b>„Ogłoszenia”</b> na górze strony głównej — przypięte na początku, potem od najnowszych.
-      Ogłoszenie z formularzem zgłoszeń jest na stronie głównej do końca zapisów, a z głosowaniem — jeszcze 7 dni po jego zakończeniu (z wynikami). Gdy nie ma żadnego ogłoszenia, blok się nie wyświetla.</p>
+    <p class="muted">Nowe ogłoszenie trafia na początek. Na stronie głównej widać ${CARDS} pierwsze, a pozostałe po kliknięciu „Pokaż jeszcze…”.
+      Ogłoszenie z formularzem zgłoszeń znika ze strony po zakończeniu zapisów, a z głosowaniem — ${POLL_SHOW_DAYS} dni po jego zakończeniu.</p>
     ${editing === 'new' ? html`<${PostEditor} post=${EMPTY} seasons=${seasons} onDone=${done} onCancel=${() => setEditing(null)} />` : null}
     <div class="post-admin-list">
-      ${posts.map((p) => (editing === p.id
-        ? html`<${PostEditor} key=${p.id} post=${p} seasons=${seasons} count=${signups.filter((x) => x.post_id === p.id).length} onDone=${done} onCancel=${() => setEditing(null)} />`
-        : html`<${PostRow} key=${p.id} post=${p} seasons=${seasons} signups=${signups.filter((x) => x.post_id === p.id)} onEdit=${() => setEditing(p.id)} reload=${data.reload} />`))}
-      ${!posts.length && editing !== 'new' ? html`<p class="muted">Brak ogłoszeń.</p>` : null}
+      ${live.map(row)}
+      ${!live.length && editing !== 'new' ? html`<p class="muted">Brak ogłoszeń na stronie głównej.</p>` : null}
     </div>
+    ${ended.length ? html`<${Fold} cls="event-old" label="Zakończone zapisy i głosowania" count=${ended.length}
+      open=${!live.length || signups.some((x) => x.status === 'pending' && ended.some((p) => p.id === x.post_id))}>
+      <div class="post-admin-list">${ended.map(row)}</div>
+    <//>` : null}
   `;
 }
 
+/** Okno z kolejnością ogłoszeń: mysz łapie cały wiersz, palec — uchwyt z kropkami, a numer przenosi od razu na wybrane miejsce. Zmiana zapisuje się sama. */
+function PostsOrder({ posts, onSaved }) {
+  const [list, setList] = useState(posts);
+  const [drag, setDrag] = useState(null); // przeciągany wiersz: { from, to, dy, tops }
+  const [saved, setSaved] = useState(false);
+  const held = useRef(null); // chwyt: wskaźnik i przewijana treść okna
+  const picked = useRef(null); // pole z numerem, którym przeniesiono wiersz
+  const stored = useRef(posts); // kolejność, która jest w bazie
+  const job = useRef(null);
+  useEffect(() => () => { job.current?.then(onSaved); }, []); // lista pod oknem odświeża się raz, po zamknięciu
+  useLayoutEffect(() => { // przeniesiony wiersz zostaje aktywny i widoczny
+    picked.current?.focus();
+    picked.current = null;
+  }, [list]);
+
+  const move = (from, to) => {
+    if (from === to) return;
+    const next = [...list];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setList(next);
+    setSaved(false);
+    // zapisy idą po kolei, więc w bazie zostaje ostatnia kolejność
+    job.current = Promise.resolve(job.current).then(() => db.rpc('posts_reorder', { p_ids: next.map((p) => p.id) })).then(() => {
+      stored.current = next;
+      setSaved(true);
+    }, (err) => {
+      alert(/posts_reorder/.test(err.message)
+        ? 'Ustawianie kolejności wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/2027-01-01_kolejnosc_ogloszen.sql (niczego nie usuwa), a potem spróbuj jeszcze raz.'
+        : `Nie udało się zapisać kolejności: ${err.message}`);
+      setList(stored.current);
+    });
+  };
+
+  /** Położenie trzymanego wiersza i najbliższe mu miejsce na liście. */
+  const spot = () => {
+    const { from, tops, startY, y, box, scroll } = held.current;
+    const top = Math.min(Math.max(tops[from] + y - startY + box.scrollTop - scroll, tops[0]), tops[tops.length - 1]);
+    const to = tops.reduce((best, t, i) => (Math.abs(t - top) < Math.abs(tops[best] - top) ? i : best), 0);
+    return { from, to, dy: top - tops[from], tops };
+  };
+  const grab = (e, from) => {
+    if (held.current || e.button || e.target.closest('select') || (e.pointerType !== 'mouse' && !e.target.closest('.order-grip'))) return;
+    const row = e.currentTarget, box = row.closest('.modal-body');
+    row.setPointerCapture(e.pointerId);
+    held.current = { id: e.pointerId, from, startY: e.clientY, y: e.clientY, box, scroll: box.scrollTop, tops: [...row.parentNode.querySelectorAll('.order-row')].map((x) => x.offsetTop) };
+    setDrag(spot());
+  };
+  const letGo = () => {
+    held.current = null;
+    setDrag(null);
+  };
+  const follow = (e) => {
+    if (held.current?.id !== e.pointerId) return;
+    if (e.buttons) held.current.y = e.clientY;
+    else letGo(); // przycisk puszczony poza przeglądarką
+  };
+  const drop = (e) => {
+    if (held.current?.id !== e.pointerId) return;
+    held.current.y = e.clientY;
+    const { from, to } = spot();
+    letGo();
+    move(from, to);
+  };
+  useEffect(() => {
+    if (!drag) return undefined;
+    let id, before = performance.now();
+    const frame = (now) => {
+      const h = held.current;
+      if (!h) return;
+      const { top, bottom } = h.box.getBoundingClientRect();
+      // wiersz dociągnięty do krawędzi okna: lista przewija się sama
+      const way = h.y < Math.min(top + 40, h.startY - 4) ? -1 : h.y > Math.max(bottom - 40, h.startY + 4) ? 1 : 0;
+      if (way) h.box.scrollTop += way * (now - before) * 0.5;
+      before = now;
+      const next = spot();
+      setDrag((d) => (d?.dy === next.dy ? d : next));
+      id = requestAnimationFrame(frame);
+    };
+    id = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(id);
+  }, [!!drag]);
+
+  // miejsce wiersza także w trakcie przeciągania: pozostałe rozsuwają się, zanim puści się trzymany
+  const place = (i) => {
+    if (!drag) return i;
+    const { from, to } = drag;
+    return i === from ? to : i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i;
+  };
+  const more = list.length - CARDS;
+  return html`<${Modal} label="Kolejność ogłoszeń" cls="post-order" head=${html`<h2>Kolejność</h2><span class="muted small" role="status">${saved ? 'Zapisano' : ''}</span>`}>
+    <div class=${`order-list ${drag ? 'moving' : ''}`}>
+      ${list.flatMap((p, i) => { // płaska lista: wiersz po zmianie miejsca to dalej ten sam element
+        const at = place(i), lifted = drag?.from === i, video = youtubeId(p.video_url), img = video ? youtubeThumb(video) : p.image_url;
+        return html`
+          ${more > 0 && (i === 0 || i === CARDS) ? html`<p class="order-cap" key=${`cap${i}`}>${i ? `Po kliknięciu „Pokaż jeszcze ${plural(more, 'ogłoszenie', 'ogłoszenia', 'ogłoszeń')}”` : 'Na stronie głównej'}</p>` : null}
+          <div key=${p.id} class=${`order-row ${lifted ? 'held' : ''} ${at < CARDS ? 'top' : ''}`} style=${drag ? { transform: `translateY(${lifted ? drag.dy : drag.tops[at] - drag.tops[i]}px)` } : null}
+            onPointerDown=${(e) => grab(e, i)} onPointerMove=${follow} onPointerUp=${drop} onPointerCancel=${letGo}>
+            <span class="order-grip" title="Przeciągnij"></span>
+            <select aria-label=${`Miejsce: ${p.title}`} value=${at + 1} onChange=${(e) => { picked.current = e.currentTarget; move(i, Number(e.target.value) - 1); }}>
+              ${list.map((_, n) => html`<option value=${n + 1}>${n + 1}</option>`)}
+            </select>
+            ${img ? html`<img class="order-img" src=${img} alt="" draggable=${false} />` : html`<span class="order-img"></span>`}
+            <span class="order-main"><b>${p.title}</b><span class="muted small">${[formatDate(p.created_at, false), formLabel(p)].filter(Boolean).join(' · ')}</span></span>
+          </div>`;
+      })}
+    </div>
+  <//>`;
+}
+
 function PostRow({ post, seasons, signups, onEdit, reload }) {
-  const togglePin = async () => (await attempt(() => db.update('posts', post.id, { pinned: !post.pinned }), post.pinned ? 'Odpięto' : 'Przypięto')) && reload();
   const remove = async () => {
     const extra = signups.length ? ` Razem z nim znikną zgłoszenia (${signups.length}).` : '';
     if (!confirm(`Usunąć ogłoszenie „${post.title}”?${extra}`)) return;
@@ -85,19 +206,18 @@ function PostRow({ post, seasons, signups, onEdit, reload }) {
     ${youtubeId(post.video_url) ? html`<${AutoVideo} key=${post.video_url} auto=${false} url=${post.video_url} title=${post.title} />`
       : post.image_url ? html`<${ZoomImage} imgClass="post-admin-img" src=${post.image_url} alt=${post.title || ''} loading="eager" />` : null}
     <div class="post-admin-main">
-      <div class="muted small">${post.pinned ? '📌 Przypięte · ' : ''}${formatDate(post.created_at)}${post.author ? ` · ${post.author}` : ''}</div>
+      <div class="muted small">${formatDate(post.created_at)}${post.author ? ` · ${post.author}` : ''}</div>
       <b>${post.title}</b>
       ${post.form_kind === 'poll' ? html`<${PollRowInfo} post=${post} />` : post.form_kind ? html`<div class="post-form-info small">
         <span class=${`tile-state ${open ? 'st-live' : 'st-done'}`}>${open ? 'Zapisy trwają' : 'Zapisy zakończone'}</span>
         ${post.form_kind === 'external' ? ' Formularz zewnętrzny' : ' Własny formularz'}${season ? ` · ${seasonLabel(season)}` : ''}${post.form_until ? ` · do ${formatDate(post.form_until)}${open ? ` (${timeLeft(post.form_until)})` : ''}` : ''}
-        ${open ? null : html`<span class="muted"> · nie jest już na stronie głównej${post.form_kind === 'internal' && post.form_until ? ` · zgłoszenia znikną ${formatDate(signupsPurgeAt(post), false)}` : ''}</span>`}
+        ${!open && post.form_kind === 'internal' && new Date(signupsPurgeAt(post)) > Date.now() ? html`<span class="muted"> · zgłoszenia znikną ${formatDate(signupsPurgeAt(post), false)}</span>` : null}
       </div>` : null}
       <div class="post-clamp small"><${PostBody} text=${post.body} /></div>
     </div>
     <div class="post-admin-actions">
       ${post.form_kind === 'internal' ? html`<a class=${`btn btn-sm ${pending ? 'btn-accent' : ''}`} href=${`#/admin/ogloszenia/${post.id}`}>📝 Zgłoszenia (${signups.length})${pending ? ` · ${pending} nowe` : ''}</a>` : null}
       <button class="btn btn-sm" onClick=${onEdit}>Edytuj</button>
-      <button class="btn btn-sm" onClick=${togglePin}>${post.pinned ? 'Odepnij' : '📌 Przypnij'}</button>
       <button class="btn btn-sm btn-danger" onClick=${remove}>Usuń</button>
     </div>
   </div>`;
@@ -106,7 +226,7 @@ function PostRow({ post, seasons, signups, onEdit, reload }) {
 function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
   const s = useSession();
   const [f, setF] = useState({
-    title: post.title, body: post.body || '', image_url: post.image_url || null, pinned: !!post.pinned,
+    title: post.title, body: post.body || '', image_url: post.image_url || null,
     media: post.video_url ? 'video' : 'image', video_url: post.video_url || '',
     form_kind: post.form_kind || '', form_url: post.form_url || '', form_fields: post.form_fields || [],
     form_season_id: post.form_season_id || '', form_until: toLocalInput(post.form_until || null),
@@ -129,7 +249,7 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
   const save = async (e) => {
     e.preventDefault();
     const video = f.media === 'video' ? youtubeId(f.video_url) : null;
-    const row = { title: f.title.trim(), body: f.body.trim(), image_url: video ? null : f.image_url, pinned: f.pinned };
+    const row = { title: f.title.trim(), body: f.body.trim(), image_url: video ? null : f.image_url };
     if (!row.title) return alert('Podaj tytuł ogłoszenia');
     if (f.media === 'video' && !video) return alert(f.video_url.trim() ? VIDEO_HELP : 'Wklej link do filmu na YouTube albo wybierz „Zdjęcie”');
     // kolumnę filmu wysyłamy tylko, gdy film jest (albo był) — reszta ogłoszeń działa też bez aktualizacji bazy
@@ -176,7 +296,6 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
       <div>
         <label class="field"><span>Tytuł</span><input required value=${f.title} onInput=${set('title')} maxlength="120" placeholder="np. Ruszają zapisy na serię F2" /></label>
         <label class="field"><span>Treść</span><textarea rows="7" value=${f.body} onInput=${set('body')} placeholder="Treść ogłoszenia. Linki (https://…) staną się klikalne."></textarea></label>
-        <label class="check-inline"><input type="checkbox" checked=${f.pinned} onChange=${set('pinned')} /> 📌 Przypnij na początku</label>
       </div>
       <div>
         <span class="field-label">Zdjęcie albo film (opcjonalnie)</span>

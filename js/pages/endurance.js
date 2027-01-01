@@ -1,11 +1,12 @@
 import { useEffect, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, cached, Loader, ErrorBox, Empty, Flag, DriverLink, Countdown, formatDate, formatHours, VideoEmbed, youtubeId, enduranceTimeState, LiveBadge } from '../ui.js';
+import { html, useAsync, cached, plural, Loader, ErrorBox, Empty, Flag, Countdown, formatDate, formatHours, AutoVideo, ZoomImage, youtubeId, enduranceTimeState, LiveBadge } from '../ui.js';
 import { carClass } from '../scoring.js';
 import { SectionHead, LmuTopNav } from './section.js';
 
 // LMU Endurance: wyścigi długodystansowe, w których jadą zespoły Sim Sport Polska (w barwach ligi).
 // Adresy: #/lmu/endurance/kalendarz[/<event>]  i  #/lmu/endurance/wyniki[/<event>]
+// Samo #/lmu/endurance: kalendarz, a gdy nic nie jest zaplanowane — wyniki.
 
 const CLASS_ORDER = ['HY', 'LMP', 'GT3'];
 
@@ -18,10 +19,10 @@ async function fetchEndurance() {
     db.list('tracks'),
     db.list('drivers'),
   ]);
-  const byStart = (a, c) => new Date(a.start_at || 0) - new Date(c.start_at || 0);
+  const start = (e, none = 0) => new Date(e.start_at || none);
   return {
-    upcoming: events.filter((e) => e.status !== 'finished').sort(byStart),
-    finished: events.filter((e) => e.status === 'finished').sort((a, c) => byStart(c, a)),
+    upcoming: events.filter((e) => e.status !== 'finished').sort((a, c) => start(a, 8.64e15) - start(c, 8.64e15)), // bez terminu = na końcu
+    finished: events.filter((e) => e.status === 'finished').sort((a, c) => start(c) - start(a)),
     // zespoły w kolejności klas: Hypercar, LMP, GT3
     crewsOf: (id) => crews.filter((c) => c.event_id === id).sort((a, c) => CLASS_ORDER.indexOf(a.car_class) - CLASS_ORDER.indexOf(c.car_class) || a.name.localeCompare(c.name)),
     tracks,
@@ -33,126 +34,99 @@ async function fetchEndurance() {
 const SUBNAV = [['kalendarz', 'Kalendarz'], ['wyniki', 'Wyniki']];
 
 export function EnduranceSection({ parts }) {
-  const [sub = 'kalendarz', focusId] = parts;
-  const data = useAsync(loadEndurance, []);
-  const tab = SUBNAV.some(([id]) => id === sub) ? sub : 'kalendarz';
-
-  let body;
-  if (data.loading) body = html`<${Loader} />`;
-  else if (data.error) body = html`<${ErrorBox} error=${data.error} />`;
-  else {
-    const d = data.data;
-    const list = tab === 'kalendarz' ? d.upcoming : d.finished;
-    body = html`
-      <div class="page-head"><h2>${tab === 'kalendarz' ? 'Kalendarz wyścigów długodystansowych' : 'Wyniki wyścigów długodystansowych'}</h2></div>
-      <p class="muted">Zespoły Sim Sport Polska w wyścigach długodystansowych Le Mans Ultimate — wszystkie auta jadą w barwach ligi.
-        Przy każdym evencie znajdziesz nitkę toru, a w kafelku zespołu — film z przejazdu autem jego klasy.</p>
-      ${list.length
-        ? html`<div class="end-list">${list.map((ev) => html`<${EnduranceEvent} key=${ev.id} ev=${ev} d=${d} focused=${ev.id === focusId} />`)}</div>`
-        : html`<${Empty}>${tab === 'kalendarz' ? 'Brak zaplanowanych wyścigów długodystansowych.' : 'Wyniki pojawią się po pierwszym zakończonym evencie.'}<//>`}
-    `;
-  }
+  const [sub, focusId] = parts;
+  const { loading, error, data: d } = useAsync(loadEndurance, []);
+  // zakładka z adresu, a bez niej: kalendarz, o ile coś jest zaplanowane, w przeciwnym razie wyniki
+  const tab = SUBNAV.some(([id]) => id === sub) ? sub : d && (d.upcoming.length || !d.finished.length ? 'kalendarz' : 'wyniki');
+  const list = d && (tab === 'wyniki' ? d.finished : d.upcoming);
 
   return html`<div class="section-lmu">
     <${SectionHead} series="lmu" top=${html`<${LmuTopNav} active="endurance" />`}
       nav=${html`<nav class="wrap subnav">${SUBNAV.map(([id, label]) => html`<a href=${`#/lmu/endurance/${id}`} class=${tab === id ? 'active' : ''}>${label}</a>`)}</nav>`} />
-    <div class="wrap page">${body}</div>
+    <div class="wrap page">
+      ${loading ? html`<${Loader} />`
+        : error ? html`<${ErrorBox} error=${error} />`
+          : list.length ? html`<div class="end-list">${list.map((ev) => html`<${EnduranceEvent} key=${ev.id} ev=${ev} d=${d} focused=${ev.id === focusId} />`)}</div>`
+            : html`<${Empty}>${tab === 'wyniki' ? 'Wyniki pojawią się po pierwszym zakończonym evencie.' : 'Brak zaplanowanych wyścigów długodystansowych.'}<//>`}
+    </div>
   </div>`;
 }
-
-const hours = (h) => (h ? formatHours(h) : null);
 
 export function ClassBadge({ id }) {
   const c = carClass(id);
   return c ? html`<span class="class-badge" style=${{ '--cls': c.color }}>${c.label}</span>` : null;
 }
 
-function CrewResult({ crew }) {
-  if (!crew.result_status && !crew.position_class) return html`<div class="crew-result muted">Wynik jeszcze niewprowadzony</div>`;
-  if (crew.result_status && crew.result_status !== 'FIN') return html`<div class="crew-result"><span class="pos pos-out">${crew.result_status}</span>${crew.result_note ? html` <span class="muted">${crew.result_note}</span>` : null}</div>`;
-  return html`<div class="crew-result">
-    ${crew.position_class ? html`<span class=${`pos ${crew.position_class <= 3 ? `pos-${crew.position_class}` : ''}`}>P${crew.position_class}</span> <b>w klasie</b>` : null}
-    ${crew.position_overall ? html`<span class="muted">· P${crew.position_overall} ogólnie</span>` : null}
-    ${crew.laps ? html`<span class="muted">· ${crew.laps} okr.</span>` : null}
-    ${crew.hall_of_fame ? html`<a class="badge badge-hof" href="#/galeria" title="Wynik w Galerii sław">🏆 Galeria sław</a>` : null}
-    ${crew.result_note ? html`<div class="muted small">${crew.result_note}</div>` : null}
-  </div>`;
-}
+/** Długość wyścigu, o ile nie ma jej już w nazwie eventu („6H Monza”). */
+export const extraHours = (ev) => (ev.duration_hours && !/\d\s*h/i.test(ev.name) ? formatHours(ev.duration_hours) : null);
+
+/** Zdjęcie auta zespołu; auto wycięte z tła (bardzo szeroki obrazek) dostaje klasę „cutout” i nie jest przycinane. */
+export const CrewPhoto = ({ crew }) => (crew.car_image_url ? html`<img src=${crew.car_image_url} alt="" loading="lazy"
+  onLoad=${({ currentTarget: i }) => i.classList.toggle('cutout', i.naturalWidth / i.naturalHeight > 2.6)} />` : null);
 
 /** Wersja toru dla klasy auta — każda klasa ma osobny wpis toru (własna nitka i film z przejazdu). */
 const trackFor = (d, base, cls) => (base && d.tracks.find((x) => x.name === base.name && x.category === cls)) || null;
 
-/** Jedna nitka toru dla eventu: tor przypisany do eventu, a gdy nie ma nitki — pierwsza wersja z nitką. */
-function eventLayout(d, ev) {
-  const base = d.trackById.get(ev.track_id);
-  if (!base || base.layout_url) return base || null;
-  return CLASS_ORDER.map((c) => trackFor(d, base, c)).find((t) => t?.layout_url) || base;
-}
-
-export function CrewCard({ crew, d, showResult, video }) {
-  return html`<div class="crew-card" style=${{ '--cls': carClass(crew.car_class)?.color || 'var(--accent)' }}>
-    <div class="crew-car">
-      ${crew.car_image_url ? html`<img src=${crew.car_image_url} alt=${crew.car_model || crew.name} loading="lazy" />` : html`<div class="cal-nodata">Brak zdjęcia auta</div>`}
-    </div>
-    <div class="crew-body">
-      <div class="crew-title">
-        ${crew.car_number ? html`<span class="crew-num">#${crew.car_number}</span>` : null}
-        <b>${crew.name}</b>
-        <${ClassBadge} id=${crew.car_class} />
-      </div>
-      ${crew.car_model ? html`<div class="muted">${crew.car_model}</div>` : null}
-      <ul class="crew-drivers">
-        ${(crew.driver_ids || []).map((id) => html`<li><${DriverLink} driver=${d.driverById.get(id)} /></li>`)}
-        ${!crew.driver_ids?.length ? html`<li class="muted">Skład do ustalenia</li>` : null}
-      </ul>
-      ${youtubeId(video?.video_url) ? html`<div class="crew-video">
-        <span class="field-label">Przejazd${carClass(crew.car_class) ? ` — ${carClass(crew.car_class).label}` : ''}</span>
-        <${VideoEmbed} url=${video.video_url} title=${`${video.name}${carClass(crew.car_class) ? ` — ${carClass(crew.car_class).label}` : ''}`} />
-      </div>` : null}
-      ${showResult ? html`<${CrewResult} crew=${crew} />` : null}
-    </div>
-  </div>`;
-}
-
-export function EnduranceEvent({ ev, d, focused = false }) {
+/** Event: termin, tor, nitka i przejazdy, a obok zespoły SSP — w kalendarzu z numerem auta, w wynikach z miejscem. */
+function EnduranceEvent({ ev, d, focused }) {
   const ref = useRef(null);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: 'start' });
   }, [focused]);
   const track = d.trackById.get(ev.track_id);
-  const layout = eventLayout(d, ev);
   const crews = d.crewsOf(ev.id);
   const finished = ev.status === 'finished';
-  const future = ev.start_at && new Date(ev.start_at) > new Date();
-  const live = !finished && enduranceTimeState(ev) === 'live';
-  return html`<article ref=${ref} class=${`end-event ${finished ? 'finished' : ''} ${focused ? 'focused' : ''}`} id=${`event-${ev.id}`}>
-    <header class="end-head">
-      <div>
-        <div class="eyebrow">${finished ? 'Zakończony' : live ? html`<${LiveBadge} />` : 'Endurance'}${hours(ev.duration_hours) ? ` · ${hours(ev.duration_hours)}` : ''}</div>
-        <h3>${ev.name}</h3>
-        <div class="end-meta">
-          ${track ? html`<span><${Flag} code=${track.country_code} size=${18} /> ${track.name}</span>` : null}
-          <span>📅 ${ev.start_at ? formatDate(ev.start_at) : 'Termin do ustalenia'}</span>
-          <span>🏁 ${crews.length} ${crews.length === 1 ? 'zespół' : crews.length < 5 && crews.length > 1 ? 'zespoły' : 'zespołów'} SSP</span>
-        </div>
-      </div>
-      <div class="end-actions">
-        ${!finished && future ? html`<${Countdown} to=${ev.start_at} />` : null}
-        ${ev.stream_url ? html`<a class="btn btn-accent" href=${ev.stream_url} target="_blank" rel="noopener">▶ ${finished ? 'Powtórka' : live ? 'Oglądaj' : 'Oglądaj na żywo'}</a>` : null}
-      </div>
-    </header>
-    ${ev.notes ? html`<p class="muted end-notes">${ev.notes}</p>` : null}
-    <div class="end-body">
-      <figure class="end-layout">
-        <figcaption>Nitka toru${layout ? ` — ${layout.name}` : ''}</figcaption>
-        ${layout?.layout_url
-          ? html`<div class="end-layout-img"><img src=${layout.layout_url} alt=${`Nitka toru ${layout.name}`} loading="lazy" /></div>`
-          : html`<div class="cal-nodata">${layout ? 'Brak nitki toru' : 'Tor do ustalenia'}</div>`}
-      </figure>
-      <div class="crew-grid">
-        ${crews.map((c) => html`<${CrewCard} key=${c.id} crew=${c} d=${d} showResult=${finished} video=${trackFor(d, track, c.car_class)} />`)}
-        ${!crews.length ? html`<p class="muted">Zespoły zostaną ogłoszone wkrótce.</p>` : null}
-      </div>
+  const state = finished ? 'over' : enduranceTimeState(ev);
+  const where = [track?.name, extraHours(ev)].filter(Boolean).join(' · ');
+  // jedna nitka: z toru przypisanego do eventu, a gdy jej nie ma — z pierwszej wersji toru, która ją ma; filmy: po jednym na klasę
+  const layout = track?.layout_url || CLASS_ORDER.map((cls) => trackFor(d, track, cls)?.layout_url).find(Boolean);
+  const films = CLASS_ORDER.filter((cls) => crews.some((c) => c.car_class === cls)).map((cls) => trackFor(d, track, cls)).filter((t) => youtubeId(t?.video_url));
+  return html`<article ref=${ref} class=${`end-event ${focused ? 'focused' : ''}`} id=${`event-${ev.id}`}>
+    <div class="end-info">
+      <div class="end-date">${ev.start_at ? formatDate(ev.start_at, !finished) : 'Termin do ustalenia'}${state === 'live' ? html` <${LiveBadge} />` : null}</div>
+      <h2>${ev.name}</h2>
+      ${where ? html`<div class="end-track"><${Flag} code=${track?.country_code} /><span>${where}</span></div>` : null}
+      ${ev.notes ? html`<p>${ev.notes}</p>` : null}
+      ${!finished && new Date(ev.start_at) > new Date() ? html`<${Countdown} to=${ev.start_at} />` : null}
+      ${ev.stream_url ? html`<a class="btn btn-accent btn-sm" href=${ev.stream_url} target="_blank" rel="noopener">▶ ${{ over: 'Powtórka', live: 'Oglądaj' }[state] || 'Oglądaj na żywo'}</a>` : null}
     </div>
+    <div class="end-crews">
+      ${crews.map((crew) => html`<${Crew} key=${crew.id} crew=${crew} d=${d} finished=${finished} many=${crews.length > 1} />`)}
+      ${!crews.length ? html`<p class="end-none">${finished ? 'Brak zespołów.' : 'Zespoły zostaną ogłoszone wkrótce.'}</p>` : null}
+    </div>
+    ${layout || films.length ? html`<div class="end-media">
+      ${layout ? html`<div><${ZoomImage} src=${layout} alt=${`Nitka toru ${track.name}`} /></div>` : null}
+      ${films.map((t) => {
+        const cls = carClass(t.category).label;
+        return html`<div key=${t.id}><${AutoVideo} url=${t.video_url} auto=${false} title=${`${t.name} — ${cls}`} /><span class="video-caption">Przejazd ${cls}</span></div>`;
+      })}
+    </div>` : null}
   </article>`;
+}
+
+// nazwa nadawana w panelu: gdy w evencie jedzie jeden zespół, nic nie mówi
+const DEFAULT_NAME = /^Sim Sport Polska( #\d+)?$/i;
+
+/** Zespół SSP: miejsce (w kalendarzu numer auta), auto, skład i zdjęcie. */
+function Crew({ crew, d, finished, many }) {
+  const { result_status: status, position_class: inClass, position_overall: overall, car_number: no } = crew;
+  const out = finished && status && status !== 'FIN'; // DNF, DNS, DSQ
+  const pos = finished && !out ? inClass || overall : null;
+  const big = out ? status : pos ? `P${pos}` : !finished && no ? `#${no}` : null;
+  const facts = finished && !out ? [inClass && overall && overall !== inClass && `P${overall} ogólnie`, crew.laps && plural(crew.laps, 'okrążenie', 'okrążenia', 'okrążeń')].filter(Boolean) : [];
+  const drivers = (crew.driver_ids || []).map((id) => d.driverById.get(id)).filter(Boolean);
+  return html`<div class=${`end-crew ${out ? 'out' : pos ? `p${pos}` : ''}`}><div class="end-crew-in">
+    <div class="end-car"><${CrewPhoto} crew=${crew} /></div>
+    <div class="end-place">
+      ${big ? html`<b>${big}</b>` : null}
+      ${pos ? html`<span>${inClass ? 'w klasie' : 'ogólnie'}</span>` : null}
+      <${ClassBadge} id=${crew.car_class} />
+      ${finished && !status && !pos ? html`<span class="muted">Wynik jeszcze niewprowadzony</span>` : null}
+    </div>
+    ${many || !DEFAULT_NAME.test(crew.name) ? html`<div class="end-name">${crew.name}</div>` : null}
+    <div>${finished && no ? html`<b class="end-no">#${no}</b> ` : null}${crew.car_model}</div>
+    <ul>${drivers.length ? drivers.map((x) => html`<li><a href=${`#/kierowca/${x.id}`}>${x.nick}</a></li>`) : html`<li class="muted">Skład do ustalenia</li>`}</ul>
+    ${facts.length || crew.hall_of_fame ? html`<div class="end-facts">${facts.map((f) => html`<span>${f}</span>`)}${crew.hall_of_fame ? html`<a class="badge badge-hof" href="#/galeria">🏆 Galeria sław</a>` : null}</div>` : null}
+    ${finished && crew.result_note ? html`<p>${crew.result_note}</p>` : null}
+  </div></div>`;
 }

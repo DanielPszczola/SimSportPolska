@@ -297,7 +297,7 @@ create table if not exists public.posts (
   title text not null,
   body text not null default '',
   image_url text,                        -- Supabase Storage, bucket images
-  pinned boolean not null default false,
+  pinned boolean not null default false,  -- dawne przypięcie; kolejność ustawia teraz position (niżej)
   author text,                           -- nick autora w chwili publikacji
   created_at timestamptz not null default now()
 );
@@ -1138,6 +1138,29 @@ begin
 end;
 $$;
 grant execute on function public.discord_unlink_me() to authenticated;
+
+-- ---------- kolejność ogłoszeń na stronie głównej (opis: supabase/migrations/2027-01-01_kolejnosc_ogloszen.sql) ----------
+alter table public.posts add column if not exists position integer;  -- null = nowe ogłoszenie, na początku
+
+-- tylko za pierwszym razem, gdy żadne ogłoszenie nie ma jeszcze numeru
+update public.posts p set position = x.nr
+from (select id, row_number() over (order by pinned desc, created_at desc) as nr from public.posts) x
+where x.id = p.id and not exists (select 1 from public.posts where position is not null);
+
+-- zapis kolejności jednym zapytaniem: pierwszy identyfikator na liście = pierwsze miejsce
+create or replace function public.posts_reorder(p_ids uuid[])
+returns void
+language plpgsql security invoker
+set search_path = public
+as $$
+begin
+  if not public.is_staff() then raise exception 'Brak uprawnień'; end if;
+  update public.posts p set position = x.nr
+  from unnest(p_ids) with ordinality as x (id, nr)
+  where x.id = p.id;
+end;
+$$;
+grant execute on function public.posts_reorder(uuid[]) to authenticated;
 
 -- ---------- formularz zgłoszeń w ogłoszeniach (opis: supabase/migrations/2026-11-01_zgloszenia.sql) ----------
 alter table public.posts add column if not exists form_kind text;                -- null | 'internal' | 'external'

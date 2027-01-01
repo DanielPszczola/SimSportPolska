@@ -1,5 +1,5 @@
 // Wspólne komponenty i hooki.
-import { html, useState, useEffect, useCallback, useRef } from '../vendor/preact-htm.js';
+import { html, useState, useEffect, useLayoutEffect, useCallback, useRef } from '../vendor/preact-htm.js';
 import { db } from './db.js';
 import { bundleLineup } from './lineup.js';
 import { isSprint, sessionOrder, seasonStyle, registerClasses, isSingleEvent } from './scoring.js';
@@ -338,9 +338,9 @@ export function Tabs({ tabs, value, onChange }) {
   </div>`;
 }
 
-/** Lista rozwijana na rzeczy mniej ważne (historia, zakończone wydarzenia) — domyślnie zwinięta. */
-export function Fold({ label, count, cls = '', children }) {
-  return html`<details class=${`fold ${cls}`}>
+/** Lista rozwijana na rzeczy mniej ważne (historia, zakończone wydarzenia) — domyślnie zwinięta (open = od razu rozwinięta). */
+export function Fold({ label, count, cls = '', open = false, children }) {
+  return html`<details class=${`fold ${cls}`} open=${open}>
     <summary><span>${label}</span>${count != null ? html` <span class="fold-count">${count}</span>` : null}</summary>
     <div class="fold-body">${children}</div>
   </details>`;
@@ -391,6 +391,55 @@ export function ModalHost() {
 
 export const showModal = (vnode) => setModal?.(vnode);
 export const closeModal = () => setModal?.(null);
+
+/** Okno do showModal: zamyka je ✕, klik obok i Esc, a strona pod spodem się nie przewija. head = nagłówek obok ✕ (nie przewija się z treścią). */
+export function Modal({ label, cls = '', head, children }) {
+  const box = useRef(null);
+  const pressed = useRef(null); // zaznaczanie tekstu skończone poza oknem to nie klik obok
+  useEffect(() => {
+    const opener = document.activeElement;
+    const { style } = document.body;
+    const before = [style.overflow, style.paddingRight];
+    style.paddingRight = `${innerWidth - document.documentElement.clientWidth}px`; // miejsce po pasku przewijania, żeby strona nie drgnęła
+    style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.lightbox')) closeModal(); }; // najpierw zamyka się powiększone zdjęcie
+    window.addEventListener('keydown', onKey);
+    box.current.focus();
+    topWindow = box.current;
+    playOnly(null);
+    return () => {
+      topWindow = null;
+      playNext();
+      window.removeEventListener('keydown', onKey);
+      [style.overflow, style.paddingRight] = before;
+      opener?.focus({ preventScroll: true });
+    };
+  }, []);
+  return html`<div class="modal-backdrop modal-top" onPointerDown=${(e) => { pressed.current = e.target; }}
+    onClick=${(e) => e.target === e.currentTarget && pressed.current === e.currentTarget && closeModal()}>
+    <div class=${`modal ${cls}`} role="dialog" aria-modal="true" aria-label=${label} tabindex="-1" ref=${box}>
+      <header class="modal-head">${head}<button type="button" class="modal-close" title="Zamknij (Esc)" aria-label="Zamknij" onClick=${closeModal}>✕</button></header>
+      <div class="modal-body">${children}</div>
+    </div>
+  </div>`;
+}
+
+/** Okno z resztą listy, której początek jest na stronie (ogłoszenia, wydarzenia): te same elementy w najwyżej trzech kolumnach. */
+export const showRest = (title, items, render) => showModal(html`<${Modal} label=${title} cls=${`rest-window cols-${Math.min(items.length, 3)}`} head=${html`<h2>${title}</h2>`}>
+  <${Columns} items=${items} render=${render} />
+<//>`);
+
+/** Tyle kolumn, ile się mieści: każdy element jest tak wysoki jak jego treść, a kolejność idzie rzędami. */
+function Columns({ items, render }) {
+  const box = useRef(null);
+  const [cols, setCols] = useState(0);
+  useLayoutEffect(() => {
+    const seen = new ResizeObserver(([e]) => setCols(Math.min(items.length, Math.max(1, Math.floor(e.contentRect.width / 400)))));
+    seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
+  return html`<div class="rest-columns" ref=${box}>${Array.from({ length: cols }, (_, col) => html`<div key=${col}>${items.filter((it, i) => i % cols === col).map(render)}</div>`)}</div>`;
+}
 
 // ---------- powiadomienia ----------
 
@@ -579,6 +628,7 @@ const YT = 'https://www.youtube-nocookie.com';
 // gra najwyżej jeden film naraz (wymagają tego też zasady YouTube): bieżący, a gdy zniknie z ekranu — następny widoczny
 const autoVideos = new Map(); // ramka filmu -> film
 let playingVideo = null;
+let topWindow = null; // otwarte okno (Modal): grają tylko filmy w nim, a te ze strony pod spodem czekają na jego zamknięcie
 function playOnly(video) {
   if (playingVideo !== video) playingVideo?.pause();
   playingVideo = video || null;
@@ -586,7 +636,9 @@ function playOnly(video) {
 }
 /** Wyłączone animacje w systemie albo oszczędzanie danych — wtedy film czeka na kliknięcie. */
 const noAutoplay = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
-const playNext = () => { if (!playingVideo && !noAutoplay()) playOnly([...autoVideos.values()].find((v) => v.visible)); };
+const playNext = () => {
+  if (!playingVideo && !noAutoplay()) playOnly([...autoVideos].find(([el, v]) => v.visible && (!topWindow || topWindow.contains(el)))?.[1]);
+};
 // jeden obserwator dla wszystkich filmów: zmiany z tej samej chwili przychodzą razem, więc zawsze rusza pierwszy z góry
 const videoWatcher = new IntersectionObserver((list) => {
   for (const e of list) autoVideos.get(e.target)?.moved(e);
@@ -732,11 +784,17 @@ export function ZoomImage({ src, alt = '', imgClass = '', loading = 'lazy' }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   useLightbox(open, close);
+  // ramka zdjęcia bywa większa niż samo zdjęcie (object-fit: contain), a klik w jej puste miejsce to już klik obok
+  const onImage = (e) => {
+    const { naturalWidth: w, naturalHeight: h, clientWidth, clientHeight } = e.target;
+    const half = Math.min(clientWidth / w, clientHeight / h) / 2;
+    if (Math.abs(e.offsetX - clientWidth / 2) <= w * half && Math.abs(e.offsetY - clientHeight / 2) <= h * half) e.stopPropagation();
+  };
   return html`<button type="button" class="zoom-thumb" title="Powiększ zdjęcie" aria-label="Powiększ zdjęcie" onClick=${() => setOpen(true)}>
       <img class=${imgClass} src=${src} alt=${alt} loading=${loading} />
     </button>
     ${open ? html`<div class="lightbox" role="dialog" aria-modal="true" aria-label="Powiększone zdjęcie" onClick=${close}>
       <${LightboxClose} onClick=${close} />
-      <img src=${src} alt=${alt} onClick=${(e) => e.stopPropagation()} />
+      <img src=${src} alt=${alt} onClick=${onImage} />
     </div>` : null}`;
 }

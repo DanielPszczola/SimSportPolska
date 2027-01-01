@@ -1,11 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from '../../vendor/preact-htm.js';
 import {
-  html, useAsync, loadCurrentBundle, loadSeasonBundle, seasonBase, Loader, SeasonWip, seasonReady, sessionLabel, raceLabel, seriesBase, Flag, TeamTag, DriverLink, PosBadge, Countdown, formatDate, shortDate,
-  enduranceTimeState, raceTimeState, formatHours, streamsFromUrl, watchUrl, youtubeId, StreamLinks, LiveBadge, localCars, localCar, siteOn,
+  html, useAsync, loadCurrentBundle, loadSeasonBundle, seasonBase, Loader, SeasonWip, seasonReady, raceLabel, seriesBase, Flag, TeamTag, PosBadge, Countdown, longDate, plural, driverSeat,
+  enduranceTimeState, raceTimeState, formatHours, streamsFromUrl, watchUrl, youtubeId, StreamLinks, LiveBadge, localCars, localCar, siteOn, showRest,
 } from '../ui.js';
-import { computeStandings, carClass, seasonClasses, seasonStyle } from '../scoring.js';
+import { computeStandings, carClass, seasonClasses, seasonStyle, isSingleEvent, isSprint } from '../scoring.js';
 import { classBundle } from './league.js';
-import { loadEndurance, ClassBadge } from './endurance.js';
+import { loadEndurance } from './endurance.js';
 import { loadLobbies, lobbyState, lobbyMeta, loadEvents, activeEvents } from './other.js';
 import { loadPosts, Announcements } from './announcements.js';
 import { postOnHome } from './signup.js';
@@ -124,11 +124,9 @@ export function HomePage() {
         ${news.length ? html`<section class="home-col home-news"><${Announcements} posts=${news} /></section>` : null}
         <section class="home-col home-seasons">
           <div class="page-head"><h2>Bieżące sezony</h2></div>
-          ${seasonReady(d.f1) ? html`<${F1Results} b=${d.f1} />` : html`<${WipCard} series="f1" b=${d.f1} />`}
-          ${seasonReady(d.lmu) ? html`<${LmuResults} b=${d.lmu} />` : html`<${WipCard} series="lmu" b=${d.lmu} />`}
-          ${d.other.filter((b) => b.season.event_format !== 'single').map((b) => (seasonStyle(b.season) === 'lmu'
-            ? html`<${LmuResults} key=${b.season.id} b=${b} head=${otherHead(b)} />`
-            : html`<${F1Results} key=${b.season.id} b=${b} head=${otherHead(b)} />`))}
+          <${SeasonCard} series="f1" b=${d.f1} />
+          <${SeasonCard} series="lmu" b=${d.lmu} />
+          ${d.other.filter((b) => !isSingleEvent(b.season) && b.sessions.some((r) => r.status === 'completed')).map((b) => html`<${SeasonCard} key=${b.season.id} series="inne" b=${b} />`)}
         </section>
       </div>` : null}
     </div>
@@ -137,15 +135,14 @@ export function HomePage() {
 
 // ---------- nadchodzące wydarzenia (wszystkie serie) ----------
 
-function relative(iso) {
-  if (!iso) return null;
-  const days = Math.ceil((new Date(iso) - new Date()) / 86400000);
-  if (days <= 0) return 'dziś';
-  if (days === 1) return 'jutro';
-  return `za ${days} dni`;
-}
+/** Skróty na plakietkach. Kolory są w style.css (.type-…). */
+const EVENT_TYPE = { f1: 'F1', lmu: 'LMU', end: 'END', inne: 'EVENT', lobby: 'LIVE' };
+const TypeChip = ({ type }) => html`<span class=${`type-chip type-${type}`}>${EVENT_TYPE[type]}</span>`;
 
-const TYPE = { f1: ['F1', 'Formuła 1'], lmu: ['LMU', 'Liga LMU'], end: ['END', 'Endurance'], lobby: ['LIVE', 'Transmisja'], inne: ['EVENT', 'Event'] };
+/** Od najbliższego, a bez terminu na końcu. */
+const byDate = (a, b) => (a.date ? new Date(a.date) : Infinity) - (b.date ? new Date(b.date) : Infinity);
+/** Dzień wydarzenia jako klucz (bez terminu: ''). */
+const dayOf = (it) => (it.date ? new Date(it.date).toDateString() : '');
 
 /** Sesje ligi / wydarzenia „Inne” w danym stanie czasowym ('upcoming' + bez terminu, albo 'live'). */
 function leagueItems(b, type, live) {
@@ -158,19 +155,16 @@ function leagueItems(b, type, live) {
       const st = raceTimeState(r, now);
       return live ? st === 'live' : st === 'upcoming' || st === 'unscheduled';
     })
-    .slice(0, 4)
     .map((r) => {
       const t = b.trackById.get(r.track_id);
+      const round = isSingleEvent(b.season) && !isSprint(r) ? null : raceLabel(b.season, r); // w pojedynczym wydarzeniu bez numeru rundy
       return {
         // kafelek kalendarza jest jeden na rundę (sprint pokazany w kafelku wyścigu głównego)
         key: r.id, type, date: r.race_date, href: `${seasonBase(b.season)}/kalendarz/${(b.races.find((x) => x.round === r.round) || r).id}`,
-        // wydarzenie „Inne”: nazwa wydarzenia w tytule (pojedyncze — bez numeru rundy, chyba że to sprint)
-        title: other
-          ? `${b.season.name}${b.season.event_format === 'single' && r.kind !== 'sprint' ? '' : ` — ${raceLabel(b.season, r)}`}`
-          : `${sessionLabel(r)} — ${t?.name ?? 'tor'}`,
-        flag: t?.country_code,
-        sub: other ? (t?.name ?? 'Tor do ustalenia') : b.season.name,
-        classes: other ? (b.season.class_defs || []).map((c) => c.id) : seasonClasses(b.season),
+        // liga: tor w tytule, a runda pod nim; wydarzenie „Inne”: nazwa wydarzenia, a pod nią runda i tor
+        title: other ? b.season.name : t?.name ?? round,
+        sub: [(other || t) && round, (other || !t) && (t?.name ?? 'Tor do ustalenia')].filter(Boolean).join(' · '),
+        flag: t?.country_code, map: t?.layout_url,
         links: r, race: r, b, // wyścig: głosowanie na kierowcę dnia
       };
     });
@@ -182,13 +176,12 @@ function collectEvents(d) {
   const now = Date.now();
   const endItem = (ev) => {
     const t = e.trackById.get(ev.track_id);
-    const crews = e.crewsOf(ev.id);
+    const crews = e.crewsOf(ev.id).length;
     return {
       key: ev.id, type: 'end', date: ev.start_at, href: `#/lmu/endurance/kalendarz/${ev.id}`,
-      title: ev.name, flag: t?.country_code,
-      sub: [t?.name, ev.duration_hours ? formatHours(ev.duration_hours) : null].filter(Boolean).join(' · '),
-      classes: [...new Set(crews.map((c) => c.car_class).filter(Boolean))],
-      crews: crews.length, links: streamsFromUrl(ev.stream_url),
+      title: ev.name, flag: t?.country_code, map: t?.layout_url,
+      sub: [t?.name, ev.duration_hours ? formatHours(ev.duration_hours) : null, crews ? `${plural(crews, 'zespół', 'zespoły', 'zespołów')} SSP` : null].filter(Boolean).join(' · '),
+      links: streamsFromUrl(ev.stream_url),
     };
   };
   const endState = (ev) => enduranceTimeState(ev, now);
@@ -198,7 +191,6 @@ function collectEvents(d) {
     ...leagueItems(d.lmu, 'lmu', live),
     ...d.other.flatMap((b) => leagueItems(b, 'inne', live)),
   ];
-  const byDate = (a, c) => (a.date ? new Date(a.date) : Infinity) - (c.date ? new Date(c.date) : Infinity);
   return {
     live: [
       ...d.lobbies.filter((l) => lobbyState(l, now) === 'live').map(lobbyItem),
@@ -209,7 +201,7 @@ function collectEvents(d) {
       ...leagues(false),
       ...e.upcoming.filter((ev) => ['upcoming', 'unscheduled'].includes(endState(ev))).map(endItem),
       ...d.lobbies.filter((l) => lobbyState(l, now) === 'scheduled').map(lobbyItem),
-    ].sort(byDate).slice(0, 10),
+    ].sort(byDate),
   };
 }
 
@@ -232,7 +224,7 @@ function LiveTile({ it }) {
       src=${`https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&mute=1&controls=0&playsinline=1&loop=1&playlist=${yt}&modestbranding=1&rel=0&disablekb=1`}></iframe>` : null}
     <div class="live-shade"></div>
     <div class="live-content">
-      <div class="live-top"><${LiveBadge} /><span class=${`up-type up-type-${it.type}`}>${TYPE[it.type][0]}</span><span class="live-kind">${TYPE[it.type][1]}</span></div>
+      <div class="live-top"><${LiveBadge} /><${TypeChip} type=${it.type} /></div>
       <h3><a href=${it.href}>${it.title}</a></h3>
       <div class="live-sub"><${Flag} code=${it.flag} size=${16} /> ${it.sub}</div>
       <div class="live-actions">
@@ -244,106 +236,120 @@ function LiveTile({ it }) {
   </article>`;
 }
 
+const NEXT = 6; // tyle wydarzeń jest na liście pod najbliższym; pozostałe otwierają się w oknie (jak ogłoszenia), więc strona nie rośnie razem z terminarzem
+
 function Upcoming({ items }) {
   if (!items.length) return html`<div class="empty">Brak zaplanowanych wydarzeń.</div>`;
-  const first = items[0];
-  const highlight = first.date && new Date(first.date) > new Date();
-  const rest = highlight ? items.slice(1) : items; // najbliższe wydarzenie jest w wyróżnionej karcie
-
+  const [first] = items;
+  const soon = first.date && new Date(first.date) > new Date();
+  const list = soon ? items.slice(1) : items; // najbliższe wydarzenie jest w dużej karcie
+  let shown = list.filter((it, i) => i < NEXT || (it.date && dayOf(it) === dayOf(list[NEXT - 1]))).length; // ostatni dzień w całości
+  if (shown === list.length - 1) shown++; // ostatnie wydarzenie zajmuje tyle samo miejsca co przycisk
+  const rest = list.slice(shown);
   return html`
-    ${highlight ? html`<a class="card card-next up-hero" href=${first.href}>
-      <div class="eyebrow">Najbliższe wydarzenie · ${TYPE[first.type][1]}</div>
-      <h3><${Flag} code=${first.flag} size=${24} /> ${first.title}</h3>
-      <div class="muted">${formatDate(first.date)}${first.sub ? ` · ${first.sub}` : ''}</div>
+    ${soon ? html`<a class=${`next-card type-${first.type}`} href=${first.href}>
+      <div class="next-when"><${TypeChip} type=${first.type} /> ${longDate(first.date)}</div>
+      <h3>${first.title}</h3>
+      <div class="next-info"><${Flag} code=${first.flag} size=${22} />${first.sub}</div>
       <${Countdown} to=${first.date} />
+      ${first.map ? html`<div class="next-map"><img src=${first.map} alt="" /></div>` : null}
     </a>` : null}
-    <ul class="up-list">
-      ${rest.map((it) => {
-        const sd = shortDate(it.date);
-        return html`<li><a class=${`up-item up-${it.type}`} href=${it.href}>
-          <span class="up-date">${it.date ? html`<b>${sd.day}</b><span>${sd.month}</span>` : html`<span>termin<br />do ust.</span>`}</span>
-          <span class="up-body">
-            <span class="up-top"><span class=${`up-type up-type-${it.type}`}>${TYPE[it.type][0]}</span> <b>${it.title}</b></span>
-            <span class="up-sub muted"><${Flag} code=${it.flag} size=${14} /> ${it.sub}${it.crews ? ` · ${it.crews} ${it.crews === 1 ? 'zespół' : 'zespoły'} SSP` : ''}</span>
-            ${it.classes?.length ? html`<span class="up-classes">${it.classes.map((c) => html`<${ClassBadge} id=${c} />`)}</span>` : null}
-          </span>
-          <span class="up-when">${relative(it.date) ?? ''} →</span>
-        </a></li>`;
-      })}
-    </ul>
+    ${shown ? html`<${Agenda} items=${list.slice(0, shown)} />` : null}
+    ${rest.length ? html`<button type="button" class="btn show-more" onClick=${() => openMonths(rest)}>Pokaż jeszcze ${plural(rest.length, 'wydarzenie', 'wydarzenia', 'wydarzeń')}</button>` : null}
   `;
+}
+
+/** Wydarzenia, których nie ma na stronie: okno z listą na każdy miesiąc. */
+function openMonths(items) {
+  const months = groups(items, (it) => (it.date ? new Date(it.date).toLocaleString('pl-PL', { month: 'long', year: 'numeric' }) : 'Termin do ustalenia'));
+  showRest('Pozostałe wydarzenia', months, (m) => html`<section key=${m.key} class="agenda-month">
+    ${months.length > 1 ? html`<h3>${m.key}</h3>` : null}<${Agenda} items=${m.items} />
+  </section>`);
+}
+
+/** Kolejne grupy wydarzeń o tym samym kluczu (lista jest już posortowana). */
+function groups(items, keyOf) {
+  const out = [];
+  for (const it of items) {
+    const key = keyOf(it);
+    if (out.at(-1)?.key !== key) out.push({ key, items: [] });
+    out.at(-1).items.push(it);
+  }
+  return out;
+}
+
+const WEEK = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'so'];
+
+/** Wydarzenia dzień po dniu: data raz, a przy niej wszystko, co się wtedy dzieje. */
+function Agenda({ items }) {
+  return html`<ol class="agenda">
+    ${groups(items, dayOf).map(({ key, items: list }) => {
+      const d = key && new Date(key);
+      return html`<li key=${key} class=${d ? null : 'undated'}>
+        <div class="agenda-date">${d ? html`<b>${d.getDate()}</b><span>${d.toLocaleString('pl-PL', { month: 'short' }).replace('.', '')}<br />${WEEK[d.getDay()]}</span>` : html`<span>termin<br />do ust.</span>`}</div>
+        <div>${list.map((it) => html`<a key=${it.key} href=${it.href}>
+          <${TypeChip} type=${it.type} />
+          <b>${it.title}</b>
+          <span class="agenda-info"><${Flag} code=${it.flag} size=${16} />${it.sub}</span>
+          ${d ? html`<time>${new Date(it.date).toLocaleString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</time>` : null}
+        </a>`)}</div>
+      </li>`;
+    })}
+  </ol>`;
 }
 
 // ---------- wyniki bieżących sezonów ----------
 
-const CARD_HEAD = { f1: ['', 'F1', 'Formuła 1'], lmu: ['lmu', 'LMU', 'Liga LMU'] };
+const HEAD = { f1: ['F1', '', 'Formuła 1'], lmu: ['LMU', 'lmu', 'Liga LMU'] };
 
-/** Karta ligi, której sezon jest dopiero przygotowywany (brak sezonu, kalendarza albo zespołów). */
-function WipCard({ series, b }) {
-  const [chipClass, chip, title] = CARD_HEAD[series];
-  return html`<div class="card home-card">
-    <div class="home-card-head">
+/** Karta bieżącego sezonu: czołówka klasyfikacji, przed pierwszym wyścigiem data startu, a bez kalendarza lub zespołów — „trwają prace”. */
+function SeasonCard({ series, b }) {
+  const [chip, chipClass, name] = HEAD[series] || ['EVENT', 'inne', b.season.name];
+  const base = b ? seasonBase(b.season) : seriesBase(series);
+  const done = b ? b.races.filter((r) => r.status === 'completed').length : 0;
+  const started = b?.sessions.some((r) => r.status === 'completed');
+  return html`<article class="card home-card">
+    <header class="home-card-head">
       <span class=${`series-chip ${chipClass}`}>${chip}</span>
-      <div><b>${title}</b>${b ? html` <span class="muted">· ${b.season.name}</span>` : null}</div>
-    </div>
-    <${SeasonWip} compact />
-    <a class="more" href=${`${seriesBase(series)}/kalendarz`}>${series === 'f1' ? 'Sekcja F1' : 'Sekcja Liga LMU'} →</a>
-  </div>`;
+      <b>${name}</b>
+      ${b && HEAD[series] ? html`<span class="muted">${b.season.name}</span>` : null}
+      ${started ? html`<span class="home-rounds muted" style=${{ '--done': `${(done / b.races.length) * 100}%` }}>${done} z ${plural(b.races.length, 'rundy', 'rund', 'rund')}</span>` : null}
+    </header>
+    ${!seasonReady(b) ? html`<${SeasonWip} compact />` : !started ? html`<${SeasonStart} b=${b} />`
+      : seasonStyle(b.season) === 'lmu' ? html`<${ClassTop} b=${b} />` : html`<${F1Top} b=${b} />`}
+    <a class="more" href=${`${base}/${started ? 'klasyfikacja' : 'kalendarz'}`}>${started ? 'Pełna klasyfikacja' : seasonReady(b) ? 'Kalendarz sezonu' : `Sekcja ${chip}`} →</a>
+  </article>`;
 }
 
-function MiniStandings({ rows, empty }) {
-  if (!rows.length) return html`<p class="muted small">${empty}</p>`;
-  return html`<ol class="mini-list">${rows}</ol>`;
+/** Przed pierwszym wyścigiem: kiedy i gdzie sezon się zaczyna. */
+function SeasonStart({ b }) {
+  const [race] = b.sessions;
+  const t = b.trackById.get(race.track_id);
+  return html`<div class="home-start"><span class="field-label">Start sezonu</span><b>${longDate(race.race_date)}</b>
+    ${t ? html`<span><${Flag} code=${t.country_code} size=${18} /> ${t.name}</span>` : null}</div>`;
 }
 
-/** Nagłówek karty serii z zakładki „Inne” (zamiast F1 / Liga LMU). */
-const otherHead = (b) => ({ chip: 'EVENT', chipClass: 'inne', title: b.season.name, sub: null, href: `${seasonBase(b.season)}/klasyfikacja` });
+const Row = ({ pos, color, points, children }) => html`<li style=${{ '--team': color || '#888' }}><${PosBadge} pos=${pos} />${children}<b class="pts">${points}</b></li>`;
+const Who = ({ b, id }) => html`<a class="mini-who" href=${`#/kierowca/${id}`}>${b.driverById.get(id)?.nick ?? '?'}</a>`;
+const TOP = 5;
 
-function F1Results({ b, head }) {
+function F1Top({ b }) {
   const st = useMemo(() => computeStandings(b), [b]);
-  const h = head || { chip: 'F1', chipClass: '', title: 'Formuła 1', sub: b.season.name, href: '#/f1/klasyfikacja' };
-  return html`<div class="card home-card">
-    <div class="home-card-head">
-      <span class=${`series-chip ${h.chipClass}`}>${h.chip}</span>
-      <div><b>${h.title}</b> <span class="muted">· ${h.sub ? `${h.sub} · ` : ''}po ${st.rounds} ${st.rounds === 1 ? 'rundzie' : 'rundach'}</span></div>
-    </div>
-    <div class="home-card-cols">
-      <div>
-        <div class="eyebrow">Kierowcy</div>
-        <${MiniStandings} empty="Po pierwszym wyścigu." rows=${st.drivers.slice(0, 5).map((dr, i) => html`<li>
-          <${PosBadge} pos=${i + 1} /><${DriverLink} driver=${b.driverById.get(dr.driver_id)} /><span class="pts">${dr.points}</span>
-        </li>`)} />
-      </div>
-      <div>
-        <div class="eyebrow">${head ? 'Zespoły' : 'Konstruktorzy'}</div>
-        <${MiniStandings} empty="Po pierwszym wyścigu." rows=${st.teams.slice(0, 5).map((t, i) => html`<li>
-          <${PosBadge} pos=${i + 1} /><${TeamTag} team=${b.teamById.get(t.team_id)} season=${b.season} /><span class="pts">${t.points}</span>
-        </li>`)} />
-      </div>
-    </div>
-    <a class="more" href=${h.href}>Pełna klasyfikacja${head ? '' : ' F1'} →</a>
+  return html`<div class="home-card-cols">
+    <div><h3>Kierowcy</h3><ol class="mini-list">${st.drivers.slice(0, TOP).map((d, i) => html`<${Row} key=${d.driver_id} pos=${i + 1} color=${driverSeat(b, d.driver_id).team?.color} points=${d.points}><${Who} b=${b} id=${d.driver_id} /><//>`)}</ol></div>
+    <div><h3>${b.season.series === 'f1' ? 'Konstruktorzy' : 'Zespoły'}</h3><ol class="mini-list">${st.teams.slice(0, TOP).map((t, i) => html`<${Row} key=${t.team_id} pos=${i + 1} points=${t.points}><${TeamTag} team=${b.teamById.get(t.team_id)} season=${b.season} /><//>`)}</ol></div>
   </div>`;
 }
 
-function LmuResults({ b, head }) {
+function ClassTop({ b }) {
   const classes = seasonClasses(b.season);
   const [cls, setCls] = useState(classes[0]);
   const st = useMemo(() => computeStandings(classBundle(b, cls)), [b, cls]);
-  const h = head || { chip: 'LMU', chipClass: 'lmu', title: 'Liga LMU', sub: b.season.name, href: '#/lmu/liga/klasyfikacja' };
-  return html`<div class="card home-card">
-    <div class="home-card-head">
-      <span class=${`series-chip ${h.chipClass}`}>${h.chip}</span>
-      <div><b>${h.title}</b>${h.sub ? html` <span class="muted">· ${h.sub}</span>` : null}</div>
-    </div>
+  return html`
     ${classes.length > 1 ? html`<div class="home-classes">
-      ${classes.map((c) => html`<button class=${`class-pill ${c === cls ? 'active' : ''}`} style=${{ '--cls': carClass(c)?.color }} onClick=${() => setCls(c)}>${carClass(c)?.label}</button>`)}
+      ${classes.map((c) => html`<button type="button" class=${`class-pill ${c === cls ? 'active' : ''}`} style=${{ '--cls': carClass(c)?.color }} onClick=${() => setCls(c)}>${carClass(c)?.label}</button>`)}
     </div>` : null}
-    <div class="eyebrow">Kierowcy — ${carClass(cls)?.label}</div>
-    <${MiniStandings} empty="Klasyfikacja pojawi się po pierwszym wyścigu." rows=${st.drivers.slice(0, 5).map((dr, i) => html`<li>
-      <${PosBadge} pos=${i + 1} /><${DriverLink} driver=${b.driverById.get(dr.driver_id)} />
-      <span class="hide-sm"><${TeamTag} team=${b.teamById.get(dr.team_id)} season=${b.season} /></span>
-      <span class="pts">${dr.points}</span>
-    </li>`)} />
-    <a class="more" href=${h.href}>Pełna klasyfikacja${head ? '' : ' LMU'} →</a>
-  </div>`;
+    ${st.drivers.length ? html`<ol class="mini-list with-car">${st.drivers.slice(0, TOP).map((d, i) => html`<${Row} key=${d.driver_id} pos=${i + 1} points=${d.points}>
+      <${Who} b=${b} id=${d.driver_id} /><${TeamTag} team=${b.teamById.get(d.team_id)} season=${b.season} /><//>`)}</ol>`
+      : html`<p class="muted small">Klasyfikacja pojawi się po pierwszym wyścigu.</p>`}`;
 }
