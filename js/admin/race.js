@@ -5,7 +5,7 @@ import {
   computeRaceByClass, computeStandings, parseTime, formatDuration, penaltyLabel, carClass,
   STATUSES, PENALTY_TYPES, CAR_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, seasonCarType, isSprint, sprintFl, sprintPole, sprintPointsLabel, licenseLabel, warningsLabel, warningLimit, disciplineTable, nextRaceBans, NEXT_RACE_BAN,
 } from '../scoring.js';
-import { lineupAt, teamSeats, startingSeats } from '../lineup.js';
+import { lineupAt, teamSeats, startingSeats, driverGroups } from '../lineup.js';
 import { StepBar, NextStep, DurationInput } from './common.js';
 import { classBundle } from '../pages/league.js';
 import { refreshDotdLive } from '../pages/dotd.js';
@@ -122,18 +122,22 @@ function StartingLineup({ b, race, reload }) {
   // zastępstwa: startujący spoza składu tego zespołu
   const subs = (teamId) => draft.filter((x) => (x.team_id || null) === teamId && roster.get(x.driver_id)?.team_id !== x.team_id);
   const remove = (id) => setDraft(draft.filter((x) => x.driver_id !== id));
-  // wolne miejsce (ktoś nie przyszedł) — domyślny zespół dla zastępstwa
-  const gap = b.teams.find((t) => teamSeats(roster, t.id).some((seat) => !starts(seat)));
+  // wolne miejsce (ktoś nie przyszedł i nikt go jeszcze nie zastępuje) — domyślny zespół dla zastępstwa
+  const gap = b.teams.find((t) => teamSeats(roster, t.id).filter((seat) => !starts(seat)).length > subs(t.id).length);
   const addSub = () => {
     if (!add.driver_id) return;
     const team_id = (add.team_id || gap?.id || null) === '-' ? null : add.team_id || gap?.id || null;
     setDraft([...draft.filter((x) => x.driver_id !== add.driver_id), { driver_id: add.driver_id, team_id }]);
     setAdd({ driver_id: '', team_id: '' });
   };
-  const reserves = [...roster.values()].filter((x) => !x.team_id && !inDraft.has(x.driver_id)).map((x) => b.driverById.get(x.driver_id)).filter(Boolean);
-  const others = b.drivers.filter((d) => !roster.has(d.id) && !inDraft.has(d.id));
-  // kierowcy ze składu, którzy w tym wyścigu jadą gdzie indziej (np. przesiadka do innego auta)
-  const moved = rosterStart.filter((x) => !inDraft.has(x.driver_id)).map((x) => b.driverById.get(x.driver_id)).filter(Boolean);
+  // kto może wejść na zastępstwo: najpierw rezerwa; kierowca z odznaczonego miejsca może jechać gdzie indziej (np. innym autem)
+  const free = (test) => b.drivers.filter((d) => !inDraft.has(d.id) && test(roster.get(d.id)));
+  const groups = [
+    ['Rezerwa', free((x) => x && !x.team_id && !x.other)],
+    ['Ze składu — przesiadka do innego zespołu / auta', free((x) => x?.team_id)],
+    ['Pozostali', free((x) => x?.other)],
+    ['Spoza sezonu', free((x) => !x)],
+  ].filter(([, list]) => list.length);
 
   const save = async (value) => {
     setBusy(true);
@@ -160,7 +164,7 @@ function StartingLineup({ b, race, reload }) {
 
   return html`<div class="start-lineup">
     <h3>Skład startowy</h3>
-    <p class="muted">Kto <b>faktycznie jedzie</b> w tym wyścigu. Odznacz osoby, które nie przyszły, i dopisz zastępstwa. Tylko te osoby
+    <p class="muted">Kto <b>faktycznie jedzie</b> w tym wyścigu. Odznacz osoby, które nie przyszły, i dopisz zastępstwa z rezerwy. Tylko te osoby
       są w <b>głosowaniu na kierowcę dnia</b>, a w wynikach pokazujemy, kogo ze startu jeszcze brakuje. Zmiany w składach na kolejne rundy
       robisz jak dotąd w kafelku „Składy”.</p>
     <p class="small">${custom
@@ -178,9 +182,7 @@ function StartingLineup({ b, race, reload }) {
     <div class="sl-add">
       <select value=${add.driver_id} onChange=${(e) => setAdd({ ...add, driver_id: e.target.value })} aria-label="Kierowca na zastępstwo">
         <option value="">+ Zastępstwo: wybierz kierowcę…</option>
-        ${reserves.length ? html`<optgroup label="Rezerwa sezonu">${reserves.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}</optgroup>` : null}
-        ${moved.length ? html`<optgroup label="Ze składu — przesiadka do innego zespołu / auta">${moved.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}</optgroup>` : null}
-        ${others.length ? html`<optgroup label="Pozostali kierowcy">${others.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}</optgroup>` : null}
+        ${groups.map(([label, list]) => html`<optgroup label=${label}>${list.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}</optgroup>`)}
       </select>
       <select value=${add.team_id || gap?.id || '-'} onChange=${(e) => setAdd({ ...add, team_id: e.target.value })} aria-label="Zespół zastępstwa">
         ${b.teams.map((t) => html`<option value=${t.id}>${t.name}</option>`)}
@@ -379,9 +381,7 @@ function ResultsForm({ b, race, onSaved, initial = null, fromApp = null, onBackT
   const [extraDrivers, setExtraDrivers] = useState([]);
   const drivers = [...b.drivers, ...extraDrivers];
   const chosen = new Set(rows.map((r) => r.driver_id).filter(Boolean));
-  const inLineup = drivers.filter((d) => seats.get(d.id)?.team_id);
-  const inReserve = drivers.filter((d) => seats.has(d.id) && !seats.get(d.id).team_id);
-  const others = drivers.filter((d) => !seats.has(d.id));
+  const groups = driverGroups(b, race, seats, drivers);
 
   const setRow = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   // najszybsze okrążenie jest jedno na klasę
@@ -457,9 +457,7 @@ function ResultsForm({ b, race, onSaved, initial = null, fromApp = null, onBackT
     setRow(i, { driver_id: e.target.value, team_id, car_class: row.teamManual ? row.car_class : teamClass(team_id) || row.car_class });
   }}>
     <option value="">— kierowca —</option>
-    <optgroup label=${`Skład na rundę ${race.round}`}>${opts(inLineup, row)}</optgroup>
-    ${inReserve.length ? html`<optgroup label="Rezerwa">${opts(inReserve, row)}</optgroup>` : null}
-    ${others.length ? html`<optgroup label="Spoza składu sezonu">${opts(others, row)}</optgroup>` : null}
+    ${groups.map(([label, list]) => html`<optgroup label=${label}>${opts(list, row)}</optgroup>`)}
   </select>`;
 
   return html`
@@ -601,13 +599,13 @@ const classOrder = (c) => CAR_CLASSES.findIndex((x) => x.id === c);
 // własne klasy wydarzeń „Inne” nie są na liście — grupujemy je po nazwie
 const byClass = (rows) => rows.sort((x, y) => classOrder(y.carClass) - classOrder(x.carClass) || String(x.carClass ?? '').localeCompare(String(y.carClass ?? '')));
 
-/** Kierowcy sezonu bez wyniku w tym wyścigu (skład rundy, rezerwa i skład startowy) — najpierw ci, którzy mieli miejsce w zespole. */
+/** Kierowcy sezonu bez wyniku w tym wyścigu (skład rundy, skład startowy, rezerwa i pozostali) — najpierw ci, którzy mieli miejsce w zespole. */
 function absentDrivers(b, race, results) {
   const inRace = new Set(results.map((r) => r.driver_id));
   const seats = new Map([...lineupAt(b.entries, b.rosterChanges, race.round), ...(Array.isArray(race.start_lineup) ? startingSeats(b, race) : [])]);
   const nick = (x) => b.driverById.get(x.driver_id).nick;
   return [...seats.values()].filter((x) => !inRace.has(x.driver_id) && b.driverById.has(x.driver_id))
-    .sort((x, y) => !x.team_id - !y.team_id || nick(x).localeCompare(nick(y), 'pl'));
+    .sort((x, y) => !x.team_id - !y.team_id || !!x.other - !!y.other || nick(x).localeCompare(nick(y), 'pl'));
 }
 
 function RacePenalties({ b, race, reload }) {
@@ -680,7 +678,7 @@ function RacePenalties({ b, race, reload }) {
               ${before.map((r) => html`<option value=${r.driver_id}>${multiClass ? `[${r.carClass}] ` : ''}${r.finalPos ? `P${r.finalPos}` : r.status} · ${nick(r.driver_id)}</option>`)}
             </optgroup>
             ${absent.length ? html`<optgroup label="Nie jechali (są w sezonie)">
-              ${absent.map((x) => html`<option value=${x.driver_id}>${nick(x.driver_id)} · ${b.teamById.get(x.team_id)?.name ?? 'rezerwa'}</option>`)}
+              ${absent.map((x) => html`<option value=${x.driver_id}>${nick(x.driver_id)} · ${b.teamById.get(x.team_id)?.name ?? (x.other ? 'pozostali' : 'rezerwa')}</option>`)}
             </optgroup>` : null}
           </select>
         </label>

@@ -234,19 +234,20 @@ W serii wybierasz sezon (albo tworzysz nowy) i widzisz **oś sezonu z kafelkami*
 3. **Zespoły**: nazwa, kolor, logo i bolid na ten sezon. *Szybki start* kopiuje zespoły (LMU: auta) z aktualnymi składami
    z innego sezonu albo eventu o tym samym układzie: eventy z zespołami biorą z ligi F1, eventy z autami z ligi LMU.
    Lista jest pogrupowana (liga / eventy) i ułożona od najnowszych. Brakujące klasy aut dopisują się do eventu same.
-4. **Składy startowe**: kto w jakim zespole, kto w rezerwie.
+4. **Składy startowe**: kto w jakim zespole (LMU: aucie), kto w rezerwie, a kto w pozostałych (patrz [Rotacje kierowców](#rotacje-kierowców-skład-rezerwa-i-pozostali)).
 
 **Kafelki „Składy”** stoją na osi sezonu między wyścigami: przed każdą rundą od drugiej (w weekendzie sprinterskim
 przed sprintem). Służą do zmian w zespołach w dowolnym momencie sezonu, także między wyścigami. Kafelek „Przed R5”
-zbiera zmiany obowiązujące od rundy 5: zamianę, transfer albo przejście do rezerwy (LMU: zmianę auta).
+zbiera zmiany obowiązujące od rundy 5: zamianę, transfer albo odejście do rezerwy lub pozostałych (LMU: zmianę auta).
 Kafelek z zapisanymi zmianami jest wyróżniony i pokazuje ich liczbę.
 Przy nickach widać punkty karne kierowców w sezonie (⚖), także na liście „kto wchodzi?”. Pod spodem jest pełna lista zmian w sezonie z przyciskiem *Cofnij*.
 Jeśli wybrana runda ma już wyniki, panel ostrzega, że zmiana wpłynie na podział punktów w tych wyścigach.
 
 **Kafelek wyścigu** ma kroki:
 0. **Przed wyścigiem**: czas trwania, linki do transmisji i **skład startowy** — kto faktycznie jedzie w tym wyścigu.
-   Domyślnie to skład rundy z kafelka „Składy”; odznaczasz osoby, które nie przyszły, i dopisujesz zastępstwa (z rezerwy
-   albo dowolnego kierowcę, do wybranego zespołu / auta). Zmienia to tylko ten wyścig, nie skład na kolejne rundy.
+   Domyślnie to skład rundy z kafelka „Składy”; odznaczasz osoby, które nie przyszły, i dopisujesz zastępstwa do wybranego
+   zespołu / auta. Lista zaczyna się od **rezerwy**, a niżej są kierowcy ze składu (przesiadka), pozostali i osoby spoza sezonu.
+   Zmienia to tylko ten wyścig, nie skład na kolejne rundy.
    Z tego składu biorą się kandydaci w głosowaniu na kierowcę dnia i lista „kogo jeszcze brakuje” w wynikach.
    *Przywróć skład z kafelka „Składy”* usuwa ręczne zmiany.
    **W trakcie wyścigu**: uruchomienie i zakończenie głosowania na kierowcę dnia (patrz niżej).
@@ -265,7 +266,7 @@ pierwszą trójkę, a przyciskami nad wykresem dodajesz (do 8) lub usuwasz kiero
 **Punkty karne** to osobny, czysto informacyjny rejestr, niezależny od punktów w klasyfikacji. Sumują się w ramach sezonu.
 **Regulamin** (progi „od tylu punktów dzieje się to”) ustawiasz w *Ustawieniach sezonu*; kierowcy widzą go w tej samej zakładce.
 To tylko informacja — strona niczego nie egzekwuje: o karze czy usunięciu z ligi decyduje administracja, a kierowcę przenosisz do rezerwy
-w kafelku *Składy*. Publicznie punkty widać w *Klasyfikacja → Punkty karne* (tylko zatwierdzone wyścigi).
+albo pozostałych w kafelku *Składy*. Publicznie punkty widać w *Klasyfikacja → Punkty karne* (tylko zatwierdzone wyścigi).
 Cofnięcie decyzji w kroku *Kary* cofa też jej punkty karne.
 
 **Ostrzeżenia** liczą się w sezonie, w którym ustawisz **limit ostrzeżeń** (*Ustawienia sezonu*, np. 3; 0 = sezon ich nie liczy).
@@ -312,7 +313,7 @@ zmniejsza obrazek (logo do 256 px, bolid do 900 px szerokości) i zapisuje go ja
 Szybki start sezonu jest opcjonalny: „Szablon: 11 zespołów F1 2026” (gotowe grafiki z `assets/teams/`)
 albo „skopiuj zespoły i składy z sezonu…”, a potem zmieniasz nazwy i grafiki.
 
-## Rotacje kierowców (skład i rezerwa)
+## Rotacje kierowców (skład, rezerwa i pozostali)
 
 Każdy wynik pamięta zespół, w barwach którego został zdobyty. Dzięki temu po zmianie składu:
 
@@ -325,6 +326,19 @@ Zmianę robisz w kafelku *Składy* przed wybraną rundą i obowiązuje ona od te
 „byłego kierowcę” od jednorazowego „zastępstwa”. Na karcie i w profilu zespołu wyróżniony jest obecny skład, a zastępstwa,
 byli kierowcy i rejestr zmian są w liście rozwijanej. Jednorazowe zastępstwo nie wymaga zmiany składu: w formularzu wyników
 wybierasz rezerwowego i zespół, za który jechał.
+
+Kierowca sezonu bez miejsca w zespole / aucie jest w jednej z dwóch pul (F1, LMU i eventy):
+
+- **Rezerwa** — kto może pojechać na zastępstwo. Widać ją publicznie pod zespołami / samochodami, dopóki sezon trwa,
+  a w *Przed wyścigiem → Skład startowy* jest pierwsza na liście zastępstw.
+- **Pozostali** — osoby powiązane z sezonem, których nie ma na tej liście ani w składach na stronie: nie weszły do rezerwy
+  albo odpadły ze składu. Jeśli mają wyniki, zostają z nimi w klasyfikacji.
+
+Pulę wybierasz w *Start sezonu → Składy startowe* (LMU: *Przypisanie aut*), w kafelkach *Składy* i w zgłoszeniach. Nie zależy ona
+od rundy: zmiana nie rusza składów rozegranych wyścigów ani punktów. *Szybki start* kopiuje z innego sezonu rezerwę, a pozostałych nie.
+
+**Baza:** jednorazowo uruchom `supabase/migrations/2027-01-01_rezerwa_i_pozostali.sql` (dodaje kolumnę `entries.is_other` i nowe wersje
+funkcji zgłoszeń; niczego nie usuwa). Dotychczasowa rezerwa i osoby „bez auta” zostają w rezerwie, więc od tej chwili widać je na stronie.
 
 ## Tory
 
@@ -570,7 +584,7 @@ W edycji ogłoszenia, w sekcji *Formularz zgłoszeń*, wybierasz jedną z opcji:
   krótki tekst, dłuższy tekst, liczba, wybór z listy, zaznaczenie tak / nie, **zdjęcie** (np. zrzut z gry jako dowód czasu),
   **wybór auta / zespołu** (auta sezonu z formularza z liczbą wolnych miejsc). Każde pole może być wymagane.
 - **Wybór auta** ma limit kierowców na auto i jeden z dwóch trybów: *sugestia* (ligi z weryfikacją — nic nie blokuje,
-  przy przyjęciu wybierasz „Przyjmij do: auto” albo rezerwę) albo *rezerwacja* (eventy — wybór od razu zajmuje miejsce,
+  przy przyjęciu wybierasz „Przyjmij do: auto”, rezerwę albo pozostałych) albo *rezerwacja* (eventy — wybór od razu zajmuje miejsce,
   pełnego auta nie da się wybrać, a przyjęcie wpisuje kierowcę do tego auta). Zajęte miejsca = kierowcy w składzie auta
   + oczekujące rezerwacje; wycofanie, odrzucenie i wygaśnięcie zgłoszenia zwalniają miejsce. Limit pilnuje baza.
   Nicku nie trzeba dodawać, bo zgłoszenie jest przypisane do konta Discord.
@@ -583,11 +597,13 @@ i widzą jego status (czeka / przyjęte / nie przyjęte). Listę zgłoszeń widz
 
 **Zarządzanie → Ogłoszenia → 📝 Zgłoszenia** przy ogłoszeniu pokazuje odpowiedzi z filtrem i pozwala pobrać CSV.
 
-- **Przyjmij do rezerwy:** kierowca trafia do rezerwy wybranego sezonu. Konto bez profilu kierowcy dostaje nowy profil z nickiem z Discorda.
+- **Do rezerwy:** kierowca trafia do rezerwy wybranego sezonu. Konto bez profilu kierowcy dostaje nowy profil z nickiem z Discorda.
   Jeśli konto czeka na powiązanie z istniejącym kierowcą, najpierw trzeba to rozpatrzyć w *Zarządzanie → Użytkownicy*.
+- **Do pozostałych:** to samo, ale do puli, której nie widać na stronie. Przyjętą osobę bez miejsca w zespole możesz później
+  przenosić między obiema pulami tymi samymi przyciskami.
 - **Do zespołu… / Do auta…:** przy zgłoszeniu bez wskazanego auta wybierasz z listy zespół sezonu i kierowca od razu trafia
   do jego składu. Przy nazwie widać, ilu kierowców już ma, a gdy formularz ma pole *Wybór auta* — ile jest wolnych miejsc.
-  Ta sama lista jest przy osobach przyjętych wcześniej do rezerwy. Działa do zatwierdzenia pierwszego wyścigu sezonu;
+  Ta sama lista jest przy osobach przyjętych wcześniej do rezerwy albo pozostałych. Działa do zatwierdzenia pierwszego wyścigu sezonu;
   potem skład startowy jest zablokowany, więc miejsce przydzielasz w kafelku *Składy* przed wybraną rundą.
 - **Odrzuć / Cofnij decyzję:** cofnięcie przyjęcia zdejmuje kierowcę ze składu sezonu, o ile nie ma jeszcze wyników
   ani zmian w składzie. Kto był w składzie już przed przyjęciem, zostaje w nim.
@@ -598,7 +614,8 @@ JPG, PNG i WebP. W panelu zgłoszeń każde zdjęcie jest w całości w ramce te
 
 **Baza:** jednorazowo uruchom `supabase/migrations/2026-11-01_zgloszenia.sql` (dodaje kolumny formularza w `posts`,
 tabelę `signups` i funkcje zgłoszeń; niczego nie usuwa), dla zdjęć `supabase/migrations/2026-11-04_zgloszenia_zdjecia.sql`,
-a dla wyboru auta `supabase/migrations/2026-11-10_zgloszenia_auta.sql`.
+dla wyboru auta `supabase/migrations/2026-11-10_zgloszenia_auta.sql`,
+a po nich, dla puli „Pozostali”, `supabase/migrations/2027-01-01_rezerwa_i_pozostali.sql`.
 
 ### Głosowanie (ankieta) w ogłoszeniu
 

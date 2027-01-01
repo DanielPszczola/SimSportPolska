@@ -315,7 +315,7 @@ function PostEditor({ post, seasons, count = 0, onDone, onCancel }) {
       ${f.form_kind === 'poll' ? html`<${PollEditor} f=${f} setF=${setF} options=${options} setOptions=${setOptions} />` : null}
       ${f.form_kind && f.form_kind !== 'poll' ? html`
         <p class="muted small">${f.form_kind === 'internal'
-          ? 'Zgłaszają się osoby zalogowane przez Discord. Zgłoszenia przeglądasz w panelu (przycisk „Zgłoszenia” przy ogłoszeniu) — przyjętego kierowcę dodajesz do rezerwy wybranego sezonu albo od razu do zespołu / auta. Zgłoszenia są usuwane automatycznie 30 dni po zakończeniu zapisów.'
+          ? 'Zgłaszają się osoby zalogowane przez Discord. Zgłoszenia przeglądasz w panelu (przycisk „Zgłoszenia” przy ogłoszeniu) — przyjętego kierowcę dodajesz do rezerwy wybranego sezonu, do pozostałych (nie widać ich na stronie) albo od razu do zespołu / auta. Zgłoszenia są usuwane automatycznie 30 dni po zakończeniu zapisów.'
           : 'Przycisk w ogłoszeniu otworzy podany formularz (np. Google Forms, Microsoft Forms). Zgłoszenia zbierasz w tamtym serwisie.'} Ogłoszenie jest na stronie głównej do końca zgłoszeń.</p>
         <div class="form-grid">
           <label class="field"><span>Sezon / wydarzenie${f.form_kind === 'external' ? ' (opcjonalnie)' : ''}</span>

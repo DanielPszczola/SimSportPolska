@@ -2,6 +2,7 @@ import { html, useState, useMemo } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { useAsync, attempt, formatDate, parseNick } from '../ui.js';
 import { formatDuration, seasonStyle, seasonClasses } from '../scoring.js';
+import { driverGroups } from '../lineup.js';
 import { PREPROD_LOGINS } from '../config.js';
 import { DriverPicker, normNick } from './driver-picker.js';
 import { ReplayPlayer, makeReplay, readJsonFile, gzipJson, siteResolver, RAW_BUCKET, REPLAY_BUCKET } from '../pages/replay.js';
@@ -284,11 +285,7 @@ function ImportMapping({ b, race, seats, entry, hasResults, reload, onCancel, on
   const ai = pkg.results.filter((r) => r.driver?.isAI).length;
   const placeholders = pkg.results.filter((r) => !r.driver?.isAI && isPlaceholder(r.driver?.name)).length;
 
-  const groups = [
-    [`Skład na rundę ${race.round}`, b.drivers.filter((d) => seats.get(d.id)?.team_id)],
-    ['Rezerwa', b.drivers.filter((d) => seats.has(d.id) && !seats.get(d.id).team_id)],
-    ['Spoza składu sezonu', [...created.filter((d) => !b.driverById.has(d.id)), ...b.drivers.filter((d) => !seats.has(d.id))]],
-  ].filter(([, list]) => list.length);
+  const groups = driverGroups(b, race, seats, [...created.filter((d) => !b.driverById.has(d.id)), ...b.drivers]);
 
   const finish = () => {
     if (missing) return alert(`Przypisz kierowcę albo zaznacz „Pomiń” w ${missing} ${missing === 1 ? 'wierszu' : 'wierszach'}`);

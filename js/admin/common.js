@@ -11,6 +11,31 @@ export function adminHref(series, seasonId, tile, step) {
   return ['#/admin', series, seasonId, tile, step].filter(Boolean).join('/');
 }
 
+// ---------- kierowcy bez miejsca w składzie: rezerwa i pozostali (js/lineup.js) ----------
+
+/** „Pozostali” na liście wyboru miejsca w składzie ('' = rezerwa, inaczej id zespołu / auta). */
+export const OTHER = 'other';
+export const poolOptions = () => html`<option value="">Rezerwa</option><option value=${OTHER}>Pozostali (nie widać ich na stronie)</option>`;
+
+/** Przenosi kierowcę bez miejsca do rezerwy albo do pozostałych. Kto doszedł zmianą w składzie, nie ma wpisu w entries — bez niego jest rezerwa. */
+export async function setPool(b, driverId, other) {
+  const entry = b.entries.find((e) => e.driver_id === driverId);
+  if (entry ? !!entry.is_other === other : !other) return;
+  if (entry) await db.update('entries', entry.id, { is_other: other });
+  else await db.insert('entries', { season_id: b.season.id, driver_id: driverId, team_id: null, is_reserve: true, is_other: true });
+}
+
+/** Jak attempt, a gdy baza nie zna jeszcze puli „Pozostali” — mówi, który plik uruchomić. */
+export const attemptPool = (fn, okMsg) => attempt(async () => {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!/is_other|p_other/.test(err.message)) throw err;
+    alert('Pula „Pozostali” wymaga aktualizacji bazy: uruchom w Supabase → SQL Editor plik supabase/migrations/2027-01-01_rezerwa_i_pozostali.sql (niczego nie usuwa), a potem spróbuj jeszcze raz.');
+    throw new Error('Zmiana nie została zapisana');
+  }
+}, okMsg);
+
 export function toLocalInput(iso) {
   if (!iso) return '';
   const d = new Date(iso);

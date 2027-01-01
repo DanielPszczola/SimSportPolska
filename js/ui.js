@@ -72,6 +72,8 @@ function makeBundle(raw) {
     penalties: sortBy(raw.penalties || [], 'created_at'),
     rosterChanges: sortBy(raw.roster_changes || [], 'from_round'),
     settings: raw.settings || {}, // przełączniki całej strony — patrz siteOn
+    // rezerwa jest na stronie dopiero, gdy baza zna pulę „Pozostali” — wcześniej nie byłoby jak kogoś z niej ukryć
+    showReserve: db.mode === 'demo' || (raw.entries || []).some((e) => 'is_other' in e),
     teamById: byId(teams), driverById: byId(drivers), trackById: byId(tracks),
   };
 }
@@ -478,20 +480,21 @@ export async function attempt(fn, okMsg) {
 /**
  * Aktualny status kierowcy w sezonie (skład startowy + zmiany), nie na podstawie wyników.
  * Wyniki zawsze zostają przy zespole, dla którego zostały zdobyte.
+ * Bez zespołu i bez rezerwy = pula „Pozostali”: na stronie nie ma żadnego oznaczenia.
  */
 export function driverSeat(b, driverId) {
-  const seat = bundleLineup(b).get(driverId); // skład po wszystkich zmianach w sezonie
+  const seat = bundleLineup(b.full ?? b).get(driverId); // skład po wszystkich zmianach w sezonie (we wszystkich klasach)
   if (seat?.team_id) return { reserve: false, team: b.teamById.get(seat.team_id) };
-  return { reserve: true, team: null };
+  return { reserve: !seat?.other, team: null };
 }
 
 /** Rola kierowcy względem zespołu: obecny skład, były kierowca (po zmianie w składzie) albo zastępstwo. */
 export function roleInTeam(b, driverId, teamId) {
   const seat = driverSeat(b, driverId);
-  if (!seat.reserve && seat.team?.id === teamId) return 'current';
+  if (seat.team?.id === teamId) return 'current';
   const change = b.rosterChanges?.find((c) => c.team_id === teamId && c.driver_out_id === driverId);
   if (change) return 'former';
-  if (!seat.reserve) return 'moved';
+  if (seat.team) return 'moved';
   return 'sub';
 }
 
@@ -500,10 +503,10 @@ export const ROLE_LABEL = { former: 'Były kierowca', sub: 'Zastępstwo', moved:
 /** Komórka "Zespół" w klasyfikacji: obecny zespół albo Rezerwa + zespoły, dla których jechał. */
 export function SeatCell({ b, driverId, teamIds = [] }) {
   const seat = driverSeat(b, driverId);
-  if (!seat.reserve) return html`<${TeamTag} team=${seat.team} season=${b.season} />`;
+  if (seat.team) return html`<${TeamTag} team=${seat.team} season=${b.season} />`;
   const drove = teamIds.map((id) => b.teamById.get(id)).filter(Boolean);
   return html`<span class="seat-reserve">
-    <span class="badge badge-reserve">Rezerwa</span>
+    ${seat.reserve ? html`<span class="badge badge-reserve">Rezerwa</span>` : drove.length ? null : html`<span class="muted">—</span>`}
     ${drove.length ? html`<span class="seat-drove" title="Punkty zdobywał dla tych zespołów">${drove.map((t) => html`<a href=${seasonTeamHref(b.season, t.id)} class="seat-team"><i style=${{ background: t.color || '#888' }}></i>${t.name}</a>`)}</span>` : null}
   </span>`;
 }

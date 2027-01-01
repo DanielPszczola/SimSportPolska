@@ -1,10 +1,10 @@
-import { useMemo } from '../../vendor/preact-htm.js';
+import { useMemo, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import {
   html, seasonBase, seasonUnit, seasonTeamHref, seasonTeamListHref, useAsync, loadSeasonBundle, Flag, TeamLogo, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, sessionLabel, roleInTeam, ROLE_LABEL, Fold, plural,
 } from '../ui.js';
 import { computeRace, computeStandings, carClass, seasonStyle, teamPointsResolver, isSprint, isSingleEvent } from '../scoring.js';
-import { bundleLineup, startingSeats, teamSeats } from '../lineup.js';
+import { bundleLineup, startingSeats, teamSeats, reserveSeats } from '../lineup.js';
 
 /** Punkty, starty i najlepszy wynik każdego kierowcy w barwach danego zespołu w sezonie. */
 function teamDriverStats(b) {
@@ -63,6 +63,19 @@ export function eventCrews(b) {
   return crews;
 }
 
+/** Czy w sezonie ktoś jeszcze pojedzie — w dawnym, rozegranym do końca nikt już nie jest „aktualny” ani w rezerwie. */
+const seasonOpen = (b) => b.season.is_current || !b.sessions.length || b.sessions.some((r) => r.status !== 'completed');
+
+/** Rezerwa do pokazania: kto może wskoczyć do składu (wspólna dla wszystkich klas). Pulę „Pozostali” widać tylko w panelu. */
+function reserveDrivers(view) {
+  const b = view.full ?? view;
+  if (!b.showReserve || !seasonOpen(b)) return [];
+  // pojedyncze wydarzenie: kto z rezerwy ma już miejsce na starcie, jest przy swoim zespole
+  const starts = isSingleEvent(b.season) ? startingSeats(b, b.races[0]) : null;
+  return reserveSeats(bundleLineup(b)).filter((s) => !starts?.get(s.driver_id)?.team_id)
+    .map((s) => b.driverById.get(s.driver_id)).filter(Boolean).sort((x, y) => x.nick.localeCompare(y.nick, 'pl'));
+}
+
 const ROLE_BADGE = ROLE_LABEL;
 // liga LMU: kierowcy jeżdżą autami, a nie w zespołach
 const ROLE_BADGE_LMU = { former: 'Wcześniej', moved: 'Zmienił auto', sub: 'Jednorazowo' };
@@ -73,6 +86,7 @@ const roleBadge = (b, role) => (seasonStyle(b.season) === 'lmu' ? ROLE_BADGE_LMU
 export function TeamsGrid({ b }) {
   const st = useMemo(() => computeStandings(b), [b]);
   const stats = useMemo(() => teamDriverStats(b), [b]);
+  const box = useRef(null); // rezerwa pod kartami — na telefonie daleko w dół, więc prowadzi do niej link z nagłówka
   const u = seasonUnit(b.season);
   if (!b.teams.length) return html`<${SeasonWip} season=${b.season} />`;
 
@@ -86,11 +100,13 @@ export function TeamsGrid({ b }) {
   };
   const sorted = [...b.teams].sort((x, y) => (posOf(x.id) ?? 99) - (posOf(y.id) ?? 99) || x.name.localeCompare(y.name));
   const people = crews ? new Set([...crews.values()].flatMap((ids) => [...ids])).size : 0;
+  const reserve = reserveDrivers(b);
 
   return html`
     <div class="page-head"><h2>${crews ? `${u.many} i kierowcy` : `${u.many} — ${b.season.name}`}</h2>
-      <span class="muted">${plural(b.teams.length, u.one.toLowerCase(), u.many.toLowerCase(), u.gen)}${people ? ` · ${plural(people, 'kierowca', 'kierowców', 'kierowców')}` : ''}</span></div>
-    <div class="tgrid">
+      <span class="muted">${plural(b.teams.length, u.one.toLowerCase(), u.many.toLowerCase(), u.gen)}${people ? ` · ${plural(people, 'kierowca', 'kierowców', 'kierowców')}` : ''}${reserve.length
+        ? html` · <button type="button" class="link" onClick=${() => box.current.scrollIntoView()}>${reserve.length} w rezerwie</button>` : null}</span></div>
+    <div class=${`tgrid ${seasonStyle(b.season) === 'lmu' ? 'tgrid-lmu' : ''}`}>
       ${sorted.map((team) => {
         const s = st.teams.find((t) => t.team_id === team.id);
         const pos = posOf(team.id);
@@ -116,14 +132,17 @@ export function TeamsGrid({ b }) {
               <div class="tcard-foot"><a class="tcard-more" href=${href}>${u.profile} →</a>${ranked ? null : html`<span class="tcard-small">${carRecord(s)}</span>`}</div>`}
         </article>`;
       })}
-    </div>`;
+    </div>
+    ${reserve.length ? html`<section class="reserve" ref=${box}>
+      <h3>Rezerwa</h3>
+      <ul>${reserve.map((d) => html`<li key=${d.id}><${DriverLink} driver=${d} /></li>`)}</ul>
+    </section>` : null}`;
 }
 
 // ---------- skład: kto ma teraz fotel / auto, a kto jeździł wcześniej albo na zastępstwo ----------
 
-/** Nagłówek obecnego składu; w dawnym, rozegranym do końca sezonie nikt już nie jest „aktualny”. */
-const crewTitle = (b) => (b.season.is_current || !b.sessions.length || b.sessions.some((r) => r.status !== 'completed')
-  ? 'Aktualni kierowcy' : `Skład na koniec ${b.season.series === 'inne' ? 'serii' : 'sezonu'}`);
+/** Nagłówek obecnego składu. */
+const crewTitle = (b) => (seasonOpen(b) ? 'Aktualni kierowcy' : `Skład na koniec ${b.season.series === 'inne' ? 'serii' : 'sezonu'}`);
 const crewEmpty = (b) => (seasonStyle(b.season) === 'lmu' ? 'Obecnie nikt nie jeździ tym autem.' : 'Skład do ustalenia.');
 
 /** Nazwa listy rozwijanej z pozostałymi kierowcami — według tego, kto w niej jest. */

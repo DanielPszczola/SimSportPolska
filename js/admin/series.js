@@ -2,7 +2,7 @@ import { useState, useEffect } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, useAsync, loadSeasonBundle, sessionLabel, Loader, ErrorBox, Flag, attempt, shortDate, raceTimeState } from '../ui.js';
 import { isSprint, seasonStyle } from '../scoring.js';
-import { bundleLineup } from '../lineup.js';
+import { bundleLineup, reserveSeats } from '../lineup.js';
 import { SERIES, adminHref } from './common.js';
 import { StartPanel, SeasonForm, deleteSeasonCascade } from './start.js';
 import { RacePanel } from './race.js';
@@ -79,7 +79,7 @@ export function startChecks(b) {
     races: b.races.length,
     teams: b.teams.length,
     regulars,
-    reserves: seats.size - regulars,
+    reserves: reserveSeats(seats).length,
     ready: b.races.length > 0 && b.teams.length > 0 && regulars > 0,
   };
 }

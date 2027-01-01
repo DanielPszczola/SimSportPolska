@@ -1,7 +1,7 @@
 import { useState, useEffect } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import { html, cached, attempt, loadSeasonBundle, Flag, showModal, closeModal } from '../ui.js';
-import { lineupAt, startingSeats } from '../lineup.js';
+import { lineupAt, startingSeats, teamSeats, reserveSeats } from '../lineup.js';
 
 // Kierowca dnia: głosowanie w trakcie wyścigu — uruchamia i kończy je moderator (Zarządzanie → wyścig → „W trakcie
 // wyścigu”); wtedy wszyscy widzą przycisk i kartę głosowania. Zamyka się też po zatwierdzeniu wyników albo po 12 h.
@@ -203,9 +203,9 @@ function DotdModal({ b, race, onClose }) {
     // kandydaci: skład startowy wyścigu (ustawiony w panelu — tylko osoby, które faktycznie jadą);
     // bez niego skład rundy, a rezerwowi zwinięci — mogą jechać jako zastępstwo
     const custom = Array.isArray(fresh.start_lineup);
-    const seats = [...startingSeats(b, fresh).values()];
-    const groups = b.teams.map((t) => ({ team: t, ids: seats.filter((x) => x.team_id === t.id).map((x) => x.driver_id) })).filter((g) => g.ids.length);
-    const reserves = seats.filter((x) => !x.team_id).map((x) => x.driver_id);
+    const seats = startingSeats(b, fresh);
+    const groups = b.teams.map((t) => ({ team: t, ids: teamSeats(seats, t.id).map((x) => x.driver_id) })).filter((g) => g.ids.length);
+    const reserves = reserveSeats(seats).map((x) => x.driver_id);
     if (reserves.length && (showReserves || custom)) groups.push({ team: null, ids: reserves, label: custom ? 'Zastępstwa' : 'Rezerwa / zastępstwa' });
     body = html`<form onSubmit=${vote}>
       <p class="muted">Kto jedzie dziś najlepiej? Masz jeden głos — po zagłosowaniu zobaczysz aktualne wyniki.</p>

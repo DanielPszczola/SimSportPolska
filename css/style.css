@@ -614,6 +614,9 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .tcard-pos { font-size: 1.6rem; font-weight: 900; font-style: italic; color: var(--team); opacity: .9; }
 .tcard-car { display: block; padding: 14px 10px 6px; }
 .tcard-car .team-car { filter: drop-shadow(0 10px 12px rgba(0, 0, 0, .45)); transition: transform .25s; }
+/* miejsce na zdjęcie jeszcze przed wczytaniem (zwykłe proporcje F1 i LMU), żeby strona nie skakała przy przewijaniu */
+.tcard-car img.team-car { aspect-ratio: auto 9 / 2; }
+.tgrid-lmu .tcard-car img.team-car { aspect-ratio: auto 5 / 2; }
 .tcard:not(.tcard-static):hover .tcard-car .team-car { transform: translateX(6px); }
 .tcard-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .tcard-stats div { padding: 8px; text-align: center; }
@@ -645,6 +648,13 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .crew-who .badge { margin-left: 0; white-space: nowrap; }
 .tcard-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding-right: 16px; }
 .tcard-small { font-size: .8rem; color: var(--muted); }
+/* rezerwa sezonu pod kartami zespołów / aut */
+.reserve { margin-top: 16px; padding: 14px 16px 16px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius); background: var(--surface); scroll-margin-top: 80px; }
+.reserve h3 { margin: 0 0 10px; }
+.reserve ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+.reserve li { display: flex; align-items: center; min-height: 44px; padding: 7px 12px; border-radius: 8px; background: var(--surface-2); border-left: 4px solid color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.reserve .driver-link { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+@media (max-width: 600px) { .reserve ul { display: flex; flex-wrap: wrap; } } /* nicki jeden za drugim — lista nie ciągnie się przez kilka ekranów */
 
 /* lista rozwijana na rzeczy mniej ważne: wcześniejsi kierowcy, zakończone wydarzenia */
 .fold > summary { display: flex; align-items: center; gap: 8px; padding: 8px 4px; cursor: pointer; list-style: none; color: var(--muted); font-size: .88rem; font-weight: 700; }
@@ -820,7 +830,13 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 
 .lineup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin: 10px 0; }
 .lineup-team { background: var(--bg-2); border: 1px solid var(--line); border-left: 4px solid var(--team); border-radius: 10px; padding: 10px 12px; }
-.lineup-reserve { --team: var(--accent); border-style: dashed; }
+/* rezerwa i pozostali pod zespołami: na całą szerokość, nazwiska w kolumnach */
+.lineup-pool { grid-column: 1 / -1; --team: var(--muted); border-style: dashed; }
+.lineup-reserve { --team: var(--accent); }
+.lineup-pool ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 0 24px; }
+.lineup-pool .lineup-driver { white-space: normal; overflow-wrap: anywhere; }
+.lineup-pool .badge { margin-left: 0; }
+.pool-row th { padding-top: 18px; text-align: left; color: var(--text); background: none; }
 .lineup-team-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: .92rem; }
 .lineup-team ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .lineup-team li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid rgba(47, 33, 96, .6); }
@@ -833,6 +849,7 @@ a.team-tag:hover { color: var(--accent); text-decoration: none; }
 .icon-btn { padding: 2px 6px; flex-shrink: 0; }
 .swap-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; }
 .swap-box .form-actions { margin-top: 2px; }
+.swap-box label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
 .join-driver { display: flex; flex-direction: column; gap: 10px; border-color: var(--accent); }
 .join-driver p { margin: 0; }
 .join-driver-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }

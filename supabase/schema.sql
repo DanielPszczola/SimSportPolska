@@ -138,6 +138,8 @@ create table if not exists public.entries (
   created_at timestamptz not null default now(),
   unique (season_id, driver_id)
 );
+-- bez miejsca w składzie: false = rezerwa, true = pozostali, widoczni tylko w panelu (opis: migrations/2027-01-01_rezerwa_i_pozostali.sql)
+alter table public.entries add column if not exists is_other boolean not null default false;
 
 -- ---------- rejestr zmian w składach (rotacje kierowców) ----------
 -- Tylko informacja "kto, za kogo, od której rundy". Wyniki się nie zmieniają: punkty zespołu
@@ -146,7 +148,7 @@ create table if not exists public.roster_changes (
   id uuid primary key default gen_random_uuid(),
   season_id uuid not null references public.seasons (id) on delete cascade,
   team_id uuid references public.teams (id) on delete cascade,
-  driver_out_id uuid references public.drivers (id) on delete set null,  -- schodzi do rezerwy
+  driver_out_id uuid references public.drivers (id) on delete set null,  -- oddaje miejsce (rezerwa albo pozostali)
   driver_in_id uuid references public.drivers (id) on delete set null,   -- wchodzi do zespołu
   from_round int not null,
   note text default '',
@@ -1250,7 +1252,25 @@ $$;
 revoke all on function public.signup_file(uuid, text) from public, anon;
 grant execute on function public.signup_file(uuid, text) to authenticated;
 
--- moje zgłoszenia: także identyfikator, żeby przy poprawianiu pokazać dodane zdjęcie
+-- gdzie kierowca ma teraz miejsce: skład startowy sezonu i zmiany z kafelków „Składy” (tak samo liczy lineupAt
+-- w js/lineup.js); null = bez miejsca
+create or replace function public.season_seat(p_season uuid, p_driver uuid)
+returns uuid
+language sql stable
+set search_path = public
+as $$
+  select x.team_id from (
+    select -1 as from_round, e.created_at, case when not e.is_reserve then e.team_id end as team_id
+    from public.entries e where e.season_id = p_season and e.driver_id = p_driver
+    union all
+    select c.from_round, c.created_at, case when c.driver_in_id = p_driver then c.team_id end
+    from public.roster_changes c where c.season_id = p_season and p_driver in (c.driver_in_id, c.driver_out_id)
+  ) x
+  order by x.from_round desc, x.created_at desc limit 1;
+$$;
+revoke all on function public.season_seat(uuid, uuid) from public, anon, authenticated;
+
+-- moje zgłoszenia: identyfikator, żeby przy poprawianiu pokazać dodane zdjęcie, a po przyjęciu obecne miejsce w sezonie
 create or replace function public.my_signups()
 returns json
 language plpgsql security definer
@@ -1259,11 +1279,11 @@ as $$
 begin
   perform public.signups_cleanup();
   return (select coalesce(json_agg(json_build_object('id', s.id, 'post_id', s.post_id, 'status', s.status, 'answers', s.answers, 'updated_at', s.updated_at,
-                                                      'team_name', t.name)), '[]'::json)
+                                                      'team_name', t.name, 'other', t.id is null and coalesce(e.is_other, false))), '[]'::json)
           from public.signups s
           left join public.posts p on p.id = s.post_id
           left join public.entries e on s.status = 'accepted' and e.season_id = p.form_season_id and e.driver_id = s.driver_id
-          left join public.teams t on t.id = e.team_id
+          left join public.teams t on s.status = 'accepted' and t.id = public.season_seat(p.form_season_id, s.driver_id)
           where s.user_id = auth.uid());
 end;
 $$;
@@ -1413,7 +1433,8 @@ end;
 $$;
 grant execute on function public.signup_withdraw(uuid) to authenticated;
 
--- panel: zgłoszenia z aktualnym kierowcą konta i informacją, czy jest już w składzie sezonu
+-- panel: zgłoszenia z aktualnym kierowcą konta i informacją, gdzie jest w składzie sezonu: team_id = skład startowy,
+-- seat_id = miejsce po zmianach z kafelków „Składy”, other = bez miejsca, w pozostałych
 create or replace function public.signup_list(p_post uuid)
 returns json
 language plpgsql security definer
@@ -1431,25 +1452,28 @@ begin
       'answers', s.answers, 'status', s.status, 'decided_by', s.decided_by, 'decided_at', s.decided_at,
       'created_at', s.created_at, 'updated_at', s.updated_at,
       'driver_id', coalesce(s.driver_id, a.driver_id), 'driver_nick', d.nick, 'claim_nick', c.nick,
-      'in_season', e.id is not null, 'team_id', e.team_id
+      'in_season', e.id is not null or n.seat_id is not null, 'team_id', e.team_id, 'seat_id', n.seat_id,
+      'other', n.seat_id is null and coalesce(e.is_other, false)
     ) order by s.created_at)
     from public.signups s
     left join public.discord_accounts a on a.user_id = s.user_id
     left join public.drivers d on d.id = coalesce(s.driver_id, a.driver_id)
     left join public.drivers c on c.id = a.claim_driver_id
     left join public.entries e on e.season_id = v_season and e.driver_id = coalesce(s.driver_id, a.driver_id)
+    left join lateral (select public.season_seat(v_season, coalesce(s.driver_id, a.driver_id)) as seat_id) n on true
     where s.post_id = p_post
   ), '[]'::json);
 end;
 $$;
 grant execute on function public.signup_list(uuid) to authenticated;
 
--- poprzednia wersja funkcji (bez wyboru auta) — zastąpiona wersją z p_team
+-- poprzednie wersje funkcji (bez wyboru auta, bez puli „Pozostali”) — zastąpione wersją z p_team i p_other
 drop function if exists public.signup_decide(uuid, text);
+drop function if exists public.signup_decide(uuid, text, uuid);
 
--- decyzja: 'accepted' = kierowca trafia do sezonu z formularza: do auta wskazanego przez moderatora (p_team) albo do
--- rezerwy; 'rejected' / 'pending' = odrzucenie / cofnięcie decyzji
-create or replace function public.signup_decide(p_signup uuid, p_status text, p_team uuid default null)
+-- decyzja: 'accepted' = kierowca trafia do sezonu z formularza: do auta wskazanego przez moderatora (p_team), do
+-- rezerwy albo (p_other) do pozostałych; 'rejected' / 'pending' = odrzucenie / cofnięcie decyzji
+create or replace function public.signup_decide(p_signup uuid, p_status text, p_team uuid default null, p_other boolean default false)
 returns void
 language plpgsql security definer
 set search_path = public
@@ -1462,6 +1486,7 @@ declare
   acc public.discord_accounts%rowtype;
   v_driver uuid;
   v_team uuid := p_team;
+  v_other boolean := p_team is null and coalesce(p_other, false);
   v_entry public.entries%rowtype;
   v_created boolean := false;
   v_me text;
@@ -1492,7 +1517,7 @@ begin
       update public.discord_accounts set driver_id = v_driver, auto_driver = true where user_id = s.user_id;
     end if;
 
-    -- auto wskazuje moderator (p_team — zwykle auto wybrane w zgłoszeniu); bez p_team kierowca trafia do rezerwy
+    -- auto wskazuje moderator (p_team — zwykle auto wybrane w zgłoszeniu); bez p_team kierowca trafia do rezerwy albo do pozostałych
     if v_team is not null then
       if not exists (select 1 from public.teams where id = v_team and season_id = v_season) then
         raise exception 'To auto nie należy do sezonu z formularza';
@@ -1510,17 +1535,19 @@ begin
         (select name from public.teams where id = v_entry.team_id);
     end if;
     if not found then
-      insert into public.entries (season_id, driver_id, team_id, is_reserve) values (v_season, v_driver, v_team, v_team is null);
+      insert into public.entries (season_id, driver_id, team_id, is_reserve, is_other) values (v_season, v_driver, v_team, v_team is null, v_other);
       v_created := true;
     elsif v_team is not null and v_entry.team_id is null then
-      update public.entries set team_id = v_team, is_reserve = false where id = v_entry.id;
+      update public.entries set team_id = v_team, is_reserve = false, is_other = false where id = v_entry.id;
+    elsif v_team is null then
+      update public.entries set is_other = v_other where id = v_entry.id; -- kto ma miejsce w składzie, ten je zachowuje
     end if;
     update public.signups set status = 'accepted', driver_id = v_driver, decided_by = v_me, decided_at = now(),
       created_entry = v_created or (s.status = 'accepted' and s.created_entry)
     where id = p_signup;
   else
-    -- cofnięcie przyjęcia: zdejmujemy kierowcę ze składu, jeśli to przyjęcie go dodało (albo jest tylko w rezerwie),
-    -- a nie ma jeszcze wyników ani zmian w składzie
+    -- cofnięcie przyjęcia: zdejmujemy kierowcę ze składu, jeśli to przyjęcie go dodało (albo jest tylko w rezerwie lub
+    -- w pozostałych), a nie ma jeszcze wyników ani zmian w składzie
     if s.status = 'accepted' and s.driver_id is not null and v_season is not null then
       delete from public.entries e
       where e.season_id = v_season and e.driver_id = s.driver_id and (s.created_entry or e.team_id is null)
@@ -1534,7 +1561,7 @@ begin
   end if;
 end;
 $$;
-grant execute on function public.signup_decide(uuid, text, uuid) to authenticated;
+grant execute on function public.signup_decide(uuid, text, uuid, boolean) to authenticated;
 
 -- ---------- głosowanie (ankieta) w ogłoszeniu (opis: supabase/migrations/2026-11-02_glosowania.sql) ----------
 alter table public.posts add column if not exists poll_multi boolean not null default false;  -- wiele odpowiedzi

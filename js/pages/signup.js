@@ -167,7 +167,7 @@ export function SignupBox({ post }) {
       <button type="button" class="btn btn-sm" onClick=${withdraw}>Wycofaj</button>`;
   } else if (my.status === 'accepted') {
     action = html`<span class="signup-state st-accepted">✓ Zgłoszenie przyjęte${my.team_name ? ` — jesteś w składzie: ${my.team_name}${season ? ` (${season.name})` : ''}`
-      : season ? ` — jesteś w rezerwie: ${season.name}` : ''}</span>`;
+      : season ? ` — ${my.other ? 'na razie bez miejsca w składzie i rezerwie' : 'jesteś w rezerwie'}: ${season.name}` : ''}</span>`;
   }
   else action = html`<span class="signup-state st-rejected">Zgłoszenie nie zostało przyjęte</span>`;
 

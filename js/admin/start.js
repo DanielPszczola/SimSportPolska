@@ -1,13 +1,13 @@
 import { useState } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
-import { html, useAsync, seasonUnit, sprintOf, sessionLabel, Flag, TeamLogo, attempt, formatDate } from '../ui.js';
+import { html, useAsync, seasonUnit, sprintOf, sessionLabel, Flag, TeamLogo, attempt, formatDate, plural } from '../ui.js';
 import { WEATHER } from '../race-conditions.js';
 import { DEFAULT_POINTS, LMU_CLASSES, seasonClasses, seasonStyle, seasonHasPoints, carClass, registerClasses, TEAM_POINTS_MODES, SPRINT_POINTS, sprintPoints, sprintFl, sprintPole, sprintPointsLabel, isSprint, licenseRules, warningLimit } from '../scoring.js';
 import { categoriesForSeries } from '../tracks-seed.js';
 import { F1_TEAMS_2026, LMU_CARS, LOGO_PRESETS, CAR_PRESETS } from '../team-assets.js';
 import { lineupAt } from '../lineup.js';
 import { defaultChangeRound } from './roster.js';
-import { StepBar, NextStep, ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, TimeInput, DurationInput } from './common.js';
+import { StepBar, NextStep, ImageField, ClassSelect, toLocalInput, fromLocalInput, DateTimeInput, TimeInput, DurationInput, OTHER, poolOptions, attemptPool } from './common.js';
 
 // ---------- kafelek "Start sezonu" ----------
 
@@ -26,7 +26,7 @@ export function StartPanel({ b, seasons, step, nav, reload, checks }) {
     { id: 'ustawienia', label: 'Ustawienia', note: 'nazwa, punktacja', state: 'done' },
     { id: 'kalendarz', label: 'Kalendarz', note: `${checks.races} wyścigów`, state: checks.races ? 'done' : 'todo' },
     { id: 'zespoly', label: u.many, note: `${checks.teams} ${u.gen}`, state: checks.teams ? 'done' : 'todo' },
-    { id: 'sklady', label: u.lineup, note: `${lmu ? `${checks.regulars} kier. z autem` : `${checks.regulars} etat. · ${checks.reserves} rez.`}${lineupLock(b) ? ' · 🔒' : ''}`, state: checks.regulars ? 'done' : 'todo' },
+    { id: 'sklady', label: u.lineup, note: `${checks.regulars} ${lmu ? 'kier. z autem' : 'etat.'} · ${checks.reserves} rez.${lineupLock(b) ? ' · 🔒' : ''}`, state: checks.regulars ? 'done' : 'todo' },
   ];
   const current = steps.some((s) => s.id === step) ? step : steps.find((s) => s.state !== 'done')?.id || 'ustawienia';
   const idx = steps.findIndex((s) => s.id === current);
@@ -567,7 +567,7 @@ function TeamsEditor({ b, reload, locked = null }) {
     ]);
     // aktualne składy źródła (po zmianach w trakcie sezonu), nie skład z pierwszej rundy
     const existing = new Set(b.entries.map((e) => e.driver_id));
-    const seats = [...lineupAt(srcEntries, srcChanges, Infinity).values()].filter((s) => !existing.has(s.driver_id) && (s.team_id || withReserve));
+    const seats = [...lineupAt(srcEntries, srcChanges, Infinity).values()].filter((s) => !existing.has(s.driver_id) && (s.team_id || (withReserve && !s.other)));
     // klasy aut: dopasowanie po nazwie; w evencie brakujące klasy dopisujemy, w lidze LMU auto zostaje bez klasy
     const targetIds = seasonClasses(season);
     const srcClasses = multiClass ? [...new Set(srcTeams.map((x) => x.car_class).filter(Boolean))] : [];
@@ -665,19 +665,30 @@ function StartingLineup({ b, reload, nav, locked = null }) {
   const [add, setAdd] = useState({ driver_id: '', team_id: '' });
   const free = b.drivers.filter((d) => !b.entries.some((e) => e.driver_id === d.id));
   const nick = (id) => b.driverById.get(id);
-  const reserves = b.entries.filter((e) => e.is_reserve || !e.team_id);
-  const none = lmu ? 'Bez auta' : 'Rezerwa';
+  const unseated = b.entries.filter((e) => e.is_reserve || !e.team_id).sort((x, y) => String(nick(x.driver_id)?.nick).localeCompare(String(nick(y.driver_id)?.nick), 'pl'));
+  const reserves = unseated.filter((e) => !e.is_other);
+  const others = unseated.filter((e) => e.is_other);
 
+  /** Pola wpisu dla miejsca wybranego z listy: zespół / auto, rezerwa albo pozostali. */
+  const seatFields = (value, old) => {
+    const other = value === OTHER;
+    const teamId = other ? null : value || null;
+    return { team_id: teamId, is_reserve: !teamId, ...(!!old?.is_other !== other ? { is_other: other } : {}) };
+  };
   const addEntry = async (e) => {
     e.preventDefault();
     if (!add.driver_id) return;
-    const row = { season_id: b.season.id, driver_id: add.driver_id, team_id: add.team_id || null, is_reserve: !add.team_id };
-    if (await attempt(() => db.insert('entries', row), add.team_id ? (lmu ? 'Przypisano auto' : 'Dodano do zespołu') : 'Dodano do rezerwy')) {
+    const msg = add.team_id === OTHER ? 'Dodano do pozostałych' : add.team_id ? (lmu ? 'Przypisano auto' : 'Dodano do zespołu') : 'Dodano do rezerwy';
+    if (await attemptPool(() => db.insert('entries', { season_id: b.season.id, driver_id: add.driver_id, ...seatFields(add.team_id) }), msg)) {
       setAdd({ ...add, driver_id: '' });
       reload();
     }
   };
-  const setTeam = async (en, teamId) => (await attempt(() => db.update('entries', en.id, { team_id: teamId || null, is_reserve: !teamId }))) && reload();
+  const seatOf = (en) => (en.is_reserve || !en.team_id ? (en.is_other ? OTHER : '') : en.team_id);
+  const setSeat = async (en, select) => {
+    if (await attemptPool(() => db.update('entries', en.id, seatFields(select.value, en)))) reload();
+    else select.value = seatOf(en);
+  };
   const removeEntry = async (en) => {
     if (!confirm(`Usunąć ${nick(en.driver_id)?.nick} z sezonu? Jego wyniki zostaną.`)) return;
     if (await attempt(() => db.remove('entries', en.id))) reload();
@@ -689,8 +700,8 @@ function StartingLineup({ b, reload, nav, locked = null }) {
   const changeRound = locked && b.season.event_format !== 'single' ? defaultChangeRound(b) : null;
   const driverRow = (en) => html`<li key=${en.id}>
     <span class="lineup-driver"><${Flag} code=${nick(en.driver_id)?.country_code} size=${16} /> <span class="num">${nick(en.driver_id)?.number ?? ''}</span> ${nick(en.driver_id)?.nick ?? '?'}</span>
-    ${locked ? null : html`<select value=${en.is_reserve ? '' : en.team_id || ''} onChange=${(e) => setTeam(en, e.target.value)} title=${lmu ? 'Zmień auto' : 'Przenieś'}>
-      <option value="">${none}</option>
+    ${locked ? null : html`<select value=${seatOf(en)} onChange=${(e) => setSeat(en, e.target)} title=${lmu ? 'Zmień auto' : 'Przenieś'}>
+      ${poolOptions()}
       ${teamOptions()}
     </select>
     <button class="btn btn-xs btn-danger" onClick=${() => removeEntry(en)} title="Usuń z sezonu">✕</button>`}
@@ -717,10 +728,14 @@ function StartingLineup({ b, reload, nav, locked = null }) {
         <ul>${b.entries.filter((e) => !e.is_reserve && e.team_id === x.id).map(driverRow)}</ul>
         ${b.entries.filter((e) => !e.is_reserve && e.team_id === x.id).length === 0 ? html`<p class="muted small">Brak kierowców</p>` : null}
       </div>`)}
-      <div class="lineup-team lineup-reserve">
-        <div class="lineup-team-head"><span class="badge badge-reserve">${none}</span> <b>${reserves.length} kierowców</b></div>
+      <div class="lineup-team lineup-pool lineup-reserve">
+        <div class="lineup-team-head"><span class="badge badge-reserve">Rezerwa</span> <b>${plural(reserves.length, 'kierowca', 'kierowców', 'kierowców')}</b></div>
         <ul>${reserves.map(driverRow)}</ul>
       </div>
+      ${others.length ? html`<div class="lineup-team lineup-pool">
+        <div class="lineup-team-head"><span class="badge">Pozostali</span> <b>${others.length}</b> <span class="muted small">nie widać ich na stronie</span></div>
+        <ul>${others.map(driverRow)}</ul>
+      </div>` : null}
     </div>
     ${locked ? null : html`<form class="inline-form" onSubmit=${addEntry}>
       <select required value=${add.driver_id} onChange=${(e) => setAdd({ ...add, driver_id: e.target.value })}>
@@ -728,7 +743,7 @@ function StartingLineup({ b, reload, nav, locked = null }) {
         ${free.map((d) => html`<option value=${d.id}>${d.nick}</option>`)}
       </select>
       <select value=${add.team_id} onChange=${(e) => setAdd({ ...add, team_id: e.target.value })}>
-        <option value="">${none}</option>
+        ${poolOptions()}
         ${teamOptions()}
       </select>
       <button class="btn btn-accent">${lmu ? '+ Dodaj kierowcę' : '+ Dodaj do składu'}</button>

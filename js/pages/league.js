@@ -264,7 +264,7 @@ function DriverStandings({ b, st }) {
         <tbody>
           ${st.drivers.map((d, i) => {
             const seat = driverSeat(b, d.driver_id);
-            return html`<tr style=${{ '--team': seat.team?.color || 'transparent' }} class=${`team-row ${seat.reserve ? 'row-reserve' : ''}`}>
+            return html`<tr style=${{ '--team': seat.team?.color || 'transparent' }} class=${`team-row ${seat.team ? '' : 'row-reserve'}`}>
               <td class="c"><${PosBadge} pos=${i + 1} /></td>
               <td><${DriverLink} driver=${b.driverById.get(d.driver_id)} /></td>
               <td><${SeatCell} b=${b} driverId=${d.driver_id} teamIds=${d.teamIds} /></td>
