@@ -329,8 +329,8 @@ wybierasz rezerwowego i zespół, za który jechał.
 
 Kierowca sezonu bez miejsca w zespole / aucie jest w jednej z dwóch pul (F1, LMU i eventy):
 
-- **Rezerwa** — kto może pojechać na zastępstwo. Widać ją publicznie pod zespołami / samochodami, dopóki sezon trwa,
-  a w *Przed wyścigiem → Skład startowy* jest pierwsza na liście zastępstw.
+- **Rezerwa** — kto może pojechać na zastępstwo. Widać ją publicznie w zakładce *Składy*, pod zespołami / samochodami,
+  dopóki sezon trwa (powyżej 6 osób lista jest zwinięta), a w *Przed wyścigiem → Skład startowy* jest pierwsza na liście zastępstw.
 - **Pozostali** — osoby powiązane z sezonem, których nie ma na tej liście ani w składach na stronie: nie weszły do rezerwy
   albo odpadły ze składu. Jeśli mają wyniki, zostają z nimi w klasyfikacji.
 
@@ -369,7 +369,7 @@ W lidze LMU **zamiast zespołów są samochody**, bo liczy się marka i model au
 - *Start sezonu → Przypisanie aut*: każdemu kierowcy przypisujesz auto. **Jednym modelem może jechać dowolnie wielu kierowców**;
 - *kafelek Składy*: zmiana auta kierowcy od wybranej rundy. Wcześniejsze wyniki zostają przy aucie,
   którym zostały zdobyte;
-- na stronie zakładka **Samochody**: na karcie auta wyróżnieni są aktualni kierowcy (z punktami zdobytymi tym autem),
+- na stronie zakładka **Składy**: na karcie auta wyróżnieni są aktualni kierowcy (z punktami zdobytymi tym autem),
   a kto jeździł nim wcześniej, widać po rozwinięciu listy *Jeździli wcześniej*. W tabelach jest kolumna „Samochód”.
 
 W bazie samochody LMU są zapisane w tej samej tabeli co zespoły F1 (`teams`), więc wyniki i historia działają tak samo.
@@ -384,7 +384,7 @@ W bazie samochody LMU są zapisane w tej samej tabeli co zespoły F1 (`teams`), 
 
 Strona *Le Mans Ultimate* ma dwie główne zakładki:
 
-- **Liga**: Klasyfikacja · Wyniki · Kalendarz · Samochody;
+- **Liga**: Klasyfikacja · Wyniki · Kalendarz · Składy;
 - **Endurance**: Kalendarz (zaplanowane eventy) · Wyniki (zakończone). Gdy nic nie jest zaplanowane, od razu otwierają się wyniki.
   Przy evencie są miniatury nitki toru i filmu z przejazdu **w wersji dla klasy każdego zespołu**; po kliknięciu otwierają się na cały ekran.
 
@@ -522,7 +522,7 @@ Wydarzenie działa jak sezon ligi (kalendarz, zespoły/auta, składy, wyniki, ka
 - **Pojedyncze wydarzenie** nie ma klasyfikacji, więc nie zbiera punktów: w ustawieniach nie ma pól punktacji (nic się nie zapisuje),
   a wyniki, kary i profil kierowcy pokazują pozycje i czasy bez punktów. Jego strona pokazuje termin z odliczaniem, tor (kraj, długość,
   okrążenia, **nitka i film z przejazdu** — takie, jakie ma tor w *Zarządzanie → Tory*), warunki w grze i transmisję, a po zatwierdzeniu
-  wyników zwycięzcę. Typ aut jest w rogu. Zakładka *Zespoły* / *Samochody* pokazuje samych kierowców — ze składu
+  wyników zwycięzcę. Typ aut jest w rogu. Zakładka *Składy* pokazuje samych kierowców — ze składu
   startowego, a po zatwierdzeniu z wyników — bez statystyk i bez profili zespołów.
 - **Lista** (*Eventy → Serie i wydarzenia*): nadchodzące i trwające wydarzenia mają duże karty (termin, tor, odliczanie, w serii rozpiska
   rund). Zakończone zostają na wierzchu przez 14 dni od ostatniego wyścigu (`RECENT_DAYS` w `js/pages/other.js`), a potem trafiają

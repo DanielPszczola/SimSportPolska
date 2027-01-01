@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from '../../vendor/preact-htm.js';
 import {
   html, useAsync, loadSeasonBundle, listSeasons, pickSeason, rememberSeason,
-  seriesBase, seasonBase, seasonUnit, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId, keepCar,
+  seriesBase, seasonBase, seasonUnit, LINEUPS, raceTimeState, StreamLinks, LiveBadge, Flag, TeamTag, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, seasonReady, sprintOf, sessionLabel, raceLabel, plural, Tabs, Countdown, formatDate, shortDate, SeatCell, driverSeat, VideoEmbed, youtubeId, keepCar,
 } from '../ui.js';
 import { computeRace, computeStandings, penaltyLabel, formatDuration, resultClass, carClass, seasonClasses, seasonStyle, seasonHasPoints, isSingleEvent, isSprint, sprintPointsLabel, sprintPointsTitle, licenseRules, warningLimit, warningsLabel, disciplineTable } from '../scoring.js';
 import { TeamsGrid, TeamPage } from './teams.js';
@@ -15,11 +15,11 @@ import { SeasonChart } from './chart.js';
 import { RaceReplay } from './replay.js';
 
 
-// F1: Zespoły, LMU: Samochody; pojedyncze wydarzenie („Inne”): bez klasyfikacji, zamiast kalendarza strona wydarzenia
+// pojedyncze wydarzenie („Inne”): bez klasyfikacji, zamiast kalendarza strona wydarzenia
 function subnavFor(season) {
-  const u = seasonUnit(season);
-  if (isSingleEvent(season)) return [['kalendarz', 'Wydarzenie'], ['wyniki', 'Wyniki'], [u.listPath, u.many]];
-  return [['klasyfikacja', 'Klasyfikacja'], ['wyniki', 'Wyniki'], ['kalendarz', 'Kalendarz'], [u.listPath, u.many]];
+  const lineups = [seasonUnit(season).listPath, LINEUPS];
+  if (isSingleEvent(season)) return [['kalendarz', 'Wydarzenie'], ['wyniki', 'Wyniki'], lineups];
+  return [['klasyfikacja', 'Klasyfikacja'], ['wyniki', 'Wyniki'], ['kalendarz', 'Kalendarz'], lineups];
 }
 const isTeamList = (sub) => sub === 'zespoly' || sub === 'samochody';
 const isTeamPage = (sub) => sub === 'zespol' || sub === 'samochod';

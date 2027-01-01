@@ -1,7 +1,7 @@
 import { useEffect, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import {
-  html, useAsync, useNow, cached, Loader, ErrorBox, Empty, Countdown, Flag, Fold, formatDate, longDate, plural, raceLabel, raceTimeState, rememberLiveBefore, seasonBase, seasonTeamListHref, seasonUnit, STREAMS, StreamLinks, LiveBadge,
+  html, useAsync, useNow, cached, Loader, ErrorBox, Empty, Countdown, Flag, Fold, formatDate, longDate, plural, raceLabel, raceTimeState, rememberLiveBefore, seasonBase, seasonTeamListHref, LINEUPS, STREAMS, StreamLinks, LiveBadge,
 } from '../ui.js';
 import { registerClasses, isSingleEvent, isSprint, sessionOrder } from '../scoring.js';
 import { RaceConditions } from '../race-conditions.js';
@@ -79,7 +79,6 @@ function EventFeature({ e, now }) {
   const { season, sessions, main, teams, trackById, state, race } = e;
   const single = isSingleEvent(season);
   const base = seasonBase(season);
-  const u = seasonUnit(season);
   const track = race ? trackById.get(race.track_id) : null;
   const about = eventDescription(season, main[0]);
   // pojedyncze wydarzenie ze sprintem: oba terminy; seria: trwająca albo najbliższa runda (reszta w rozpisce)
@@ -106,7 +105,7 @@ function EventFeature({ e, now }) {
       <div class="event-actions">
         ${state === 'live' ? html`<${StreamLinks} links=${race} main />` : null}
         <a class=${`btn ${state === 'live' ? '' : 'btn-accent'}`} href=${base}>Szczegóły →</a>
-        ${teams ? html`<a class="btn" href=${seasonTeamListHref(season)}>${single ? `${u.many} i kierowcy` : u.many}</a>` : null}
+        ${teams ? html`<a class="btn" href=${seasonTeamListHref(season)}>${LINEUPS}</a>` : null}
         ${state !== 'live' ? html`<${StreamLinks} links=${race} />` : null}
       </div>
     </div>

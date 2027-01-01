@@ -157,6 +157,8 @@ const UNITS = {
   lmu: { one: 'Samochód', many: 'Samochody', gen: 'samochodów', path: 'samochod', listPath: 'samochody', lineup: 'Przypisanie aut', profile: 'Szczegóły auta' },
 };
 export const unit = (series) => UNITS[series] || UNITS.f1;
+/** Nazwa zakładki z zespołami / autami, ich kierowcami i rezerwą — wspólna dla lig i wydarzeń (w lidze LMU nie ma zespołów). */
+export const LINEUPS = 'Składy';
 export const teamHref = (series, id) => `${seriesBase(series)}/${unit(series).path}/${id}`;
 export const teamListHref = (series) => `${seriesBase(series)}/${unit(series).listPath}`;
 

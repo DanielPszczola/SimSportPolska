@@ -1,7 +1,7 @@
 import { useMemo, useRef } from '../../vendor/preact-htm.js';
 import { db } from '../db.js';
 import {
-  html, seasonBase, seasonUnit, seasonTeamHref, seasonTeamListHref, useAsync, loadSeasonBundle, Flag, TeamLogo, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, sessionLabel, roleInTeam, ROLE_LABEL, Fold, plural,
+  html, seasonBase, seasonUnit, LINEUPS, seasonTeamHref, seasonTeamListHref, useAsync, loadSeasonBundle, Flag, TeamLogo, TeamCar, DriverLink, PosBadge, Loader, ErrorBox, Empty, SeasonWip, sessionLabel, roleInTeam, ROLE_LABEL, Fold, plural,
 } from '../ui.js';
 import { computeRace, computeStandings, carClass, seasonStyle, teamPointsResolver, isSprint, isSingleEvent } from '../scoring.js';
 import { bundleLineup, startingSeats, teamSeats, reserveSeats } from '../lineup.js';
@@ -83,6 +83,8 @@ const roleBadge = (b, role) => (seasonStyle(b.season) === 'lmu' ? ROLE_BADGE_LMU
 
 // ---------- siatka zespołów sezonu ----------
 
+const RESERVE_SHOWN = 6; // tyle osób z rezerwy widać od razu (jeden rząd na szerokim ekranie), dłuższa lista jest zwinięta
+
 export function TeamsGrid({ b }) {
   const st = useMemo(() => computeStandings(b), [b]);
   const stats = useMemo(() => teamDriverStats(b), [b]);
@@ -101,11 +103,17 @@ export function TeamsGrid({ b }) {
   const sorted = [...b.teams].sort((x, y) => (posOf(x.id) ?? 99) - (posOf(y.id) ?? 99) || x.name.localeCompare(y.name));
   const people = crews ? new Set([...crews.values()].flatMap((ids) => [...ids])).size : 0;
   const reserve = reserveDrivers(b);
+  const names = html`<ul>${reserve.map((d) => html`<li key=${d.id}><${DriverLink} driver=${d} /></li>`)}</ul>`;
+  const toReserve = () => {
+    const fold = box.current.querySelector('details');
+    if (fold) fold.open = true;
+    box.current.scrollIntoView();
+  };
 
   return html`
-    <div class="page-head"><h2>${crews ? `${u.many} i kierowcy` : `${u.many} — ${b.season.name}`}</h2>
+    <div class="page-head"><h2>${crews ? LINEUPS : `${LINEUPS} — ${b.season.name}`}</h2>
       <span class="muted">${plural(b.teams.length, u.one.toLowerCase(), u.many.toLowerCase(), u.gen)}${people ? ` · ${plural(people, 'kierowca', 'kierowców', 'kierowców')}` : ''}${reserve.length
-        ? html` · <button type="button" class="link" onClick=${() => box.current.scrollIntoView()}>${reserve.length} w rezerwie</button>` : null}</span></div>
+        ? html` · <button type="button" class="link" onClick=${toReserve}>${reserve.length} w rezerwie</button>` : null}</span></div>
     <div class=${`tgrid ${seasonStyle(b.season) === 'lmu' ? 'tgrid-lmu' : ''}`}>
       ${sorted.map((team) => {
         const s = st.teams.find((t) => t.team_id === team.id);
@@ -134,8 +142,7 @@ export function TeamsGrid({ b }) {
       })}
     </div>
     ${reserve.length ? html`<section class="reserve" ref=${box}>
-      <h3>Rezerwa</h3>
-      <ul>${reserve.map((d) => html`<li key=${d.id}><${DriverLink} driver=${d} /></li>`)}</ul>
+      ${reserve.length > RESERVE_SHOWN ? html`<${Fold} label="Rezerwa" count=${reserve.length}>${names}<//>` : html`<h3>Rezerwa</h3>${names}`}
     </section>` : null}`;
 }
 
